@@ -16,3 +16,13 @@ A trusted-project switch that stops global profiles from being inherited (or all
 - Link: [Outcome](./archive/261122-1959-headless-rpc-mode-subagents/outcome.md)
 
 Since item 261122-1959, a subagent keeps running when its parent Pi exits or reloads (Decision Log I2). After that child finishes, its pane stays open at a shell prompt because no watcher closes it. This applies to split panes inside tmux and to the private detached server (`tmux -L pi-subagents`). An optional cleanup could close a tagged pane once its completion file exists, either at the next parent start or on a later message. This matters most on the phone: leftover shells count toward Android's phantom-process limit and keep the private tmux server alive. On the laptop it is cosmetic.
+
+## B5: agy subagents lack directory listing and search tools
+
+- Added: 2026-11-25
+- Source: dotfiles/261125-1123-switch-agy-subagents-to-gemini-4-hydrogen-and-remove-alt-reviewer
+- Link: [Handoff](./handoffs/2026-11-25-from-dotfiles-agy-subagents-missing-list-and-search-tools.md)
+
+agy-backed profiles granted `read`, `grep`, `find`, `ls` get only `read_file` and `manage_task` inside the agy session, on both Gemini models tested, so they cannot list or search directories. See the handoff for claims and suggestions.
+
+Triage 2026-11-25 (Quick Plan, no item created): this is an upstream agy regression, not our mapping. agy 1.5.x logs `Tool "list_dir" / "grep_search" / "find_by_name" is deprecated and has no effect`, and agy is closed source. Decision: wait for upstream [#1525](https://github.com/google-antigravity/antigravity-cli/issues/1525), with no code or documentation change for now. Recheck trigger: a new agy release or activity on #1525. Run an agy custom agent listing the tools and grep its `--log-file` for the deprecation line. If upstream stays broken, reconsider the bundled read-only MCP workaround. Evidence and options: [AGY custom-agent tool surface](../wiki/research/agy-custom-agent-tool-surface.md).

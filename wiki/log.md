@@ -353,3 +353,11 @@ Use this shape for new entries:
 - Lint queue: none.
 - Verification: metrics gate against the pre-apply snapshot, re-read of changed files, relative-link resolution, and `git diff --check`; results and before and after metrics are in the run report.
 - Notes: P8 not applied (superseded by P11). P16, P17, P18 declined; those three aged observations stay in `wiki/observations.md`. `wiki/conventions/runtime-safety.md` grew past HARD_PAGE_WORDS through P6 and P7 and needs a split evaluation in a later lint run. `wiki/state.md` and `wiki/raw/` still mention the old `wiki/development.md` path as historical records and were not edited.
+
+## [2026-11-25] research | AGY custom-agent tool surface
+
+- Trigger: Quick Plan triage of backlog B5 (agy subagents lack directory listing and search); user chose to wait for upstream and park the idea.
+- Inputs: `pi-extension/subagents/agy.ts`; agy 1.5.17 binary strings and local agy log and transcript under `~/.gemini/antigravity-cli/`; `spec/handoffs/2026-11-25-from-dotfiles-agy-subagents-missing-list-and-search-tools.md`; https://github.com/google-antigravity/antigravity-cli/issues/1525 (untrusted, summarized).
+- Wiki pages changed: `wiki/research/agy-custom-agent-tool-surface.md`, `wiki/index.md`.
+- Verification: deprecation log lines and tool list confirmed in local agy logs and transcript; map entries confirmed in source at `HEAD`.
+- Notes: `wiki/research/` has no hub yet, so the record is routed from `wiki/index.md`; hub addition is left to Wiki Lint.

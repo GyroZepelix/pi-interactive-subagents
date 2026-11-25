@@ -19,6 +19,7 @@ Durable current-state codebase knowledge. Read this file first when answering co
 - Before or when changing session JSONL handling, loadout/AGY/model-chain/activity sidecar schemas, or `config.json` `maxConcurrent` limits in `pi-extension/subagents/`, read [Data ownership](./architecture/data-ownership.md): authoritative files, sidecar versions, and concurrency-cap accounting.
 - Before or when changing `PI_SUBAGENT_ALLOWED` nesting, runtime name allocation, resume revalidation, watchdog thresholds, or tmux socket/buffer/pane-loss invariants in `pi-extension/subagents/`, read [Architecture invariants](./architecture/invariants.md): cross-cutting spawn, resume, status, and tmux invariants.
 - Before or when modifying the Pi version baseline, package extension fallback, Claude Stop-hook launches, AGY permission-policy handling, or `ctx.mode === "rpc"` status output in `pi-extension/subagents/`, read [Integrations and tradeoffs](./architecture/integrations-and-tradeoffs.md): harness integrations, RPC host contract, and baseline limits.
+- Before or when changing `AGY_LOGICAL_TOOL_MAP`, AGY `builtin-tools` translation, or rechecking whether agy custom agents receive `list_dir`/`grep_search`/`find_by_name`, read [AGY custom-agent tool surface](./research/agy-custom-agent-tool-surface.md): agy 1.5.x tool-drop regression, evidence, and workaround options.
 
 ## Conventions
 
