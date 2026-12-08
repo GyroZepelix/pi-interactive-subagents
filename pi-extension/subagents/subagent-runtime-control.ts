@@ -389,16 +389,18 @@ export default function (pi: ExtensionAPI) {
     name: "ask_question",
     label: "ask_question",
     description:
-      "Ask the orchestrator (the parent agent that spawned you) a single question and pause until they reply. " +
+      "Ask the orchestrator (the parent agent that spawned you) your open questions and pause until they reply. " +
       "Use this when requirements are ambiguous, a decision would materially affect your work, you're blocked, " +
       "or you need information or confirmation only the orchestrator has. Prefer asking over guessing. " +
       "Your tool call stays pending while you wait; the matching answer is returned as its result, then you continue. " +
-      "Ask exactly one question per call; make separate calls for unrelated questions.",
+      "Only one ask_question call can be pending at a time, so combine every question you have open at this point into one call, numbered Q1, Q2, ... " +
+      "Make a later call only for a question that depends on an earlier answer.",
     promptSnippet:
-      "Use this tool to ask the orchestrator one clarifying, missing-requirement, preference, or decision question before continuing — instead of guessing.",
+      "Use this tool to ask the orchestrator your clarifying, missing-requirement, preference, or decision questions before continuing — instead of guessing; combine all open questions into one call.",
     promptGuidelines: [
-      "Ask exactly one question per tool call.",
-      "If you need answers to multiple things, make separate ask_question calls instead of bundling them.",
+      "Only one ask_question call can be pending at a time; never make parallel ask_question calls.",
+      "When several questions are open at the same point, combine them into one ask_question call and number them Q1, Q2, ...",
+      "Make a later ask_question call only for a question that depends on the answer to an earlier one.",
       "Prefer this tool over guessing when requirements, preferences, or implementation choices are unclear.",
       "Use it when multiple valid paths exist and the right one depends on the orchestrator's intent.",
       "Give enough context in the question that the orchestrator can answer without re-reading your whole task.",
@@ -407,7 +409,7 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({
       question: Type.String({
         description:
-          "The single freeform question to ask the orchestrator. Include enough context to answer it directly.",
+          "Your question, or all of your open questions numbered Q1, Q2, ..., for the orchestrator. Include enough context to answer each directly.",
       }),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, _ctx) {
@@ -419,7 +421,7 @@ export default function (pi: ExtensionAPI) {
         );
       }
       if (pendingQuestion) {
-        throw new Error("ask_question already has a pending question in this child process");
+        throw new Error("only one ask_question can be pending; combine your questions into one call");
       }
       if (params.question.trim() === "") throw new Error("ask_question requires a non-empty question");
       if (signal?.aborted) throw abortError();

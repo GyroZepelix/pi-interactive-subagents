@@ -227,7 +227,7 @@ Chain targets support only `cli: agy` and `cli: pi`. Shared built-ins are limite
 | `subagent` | Launch a configured agent asynchronously in a tmux pane |
 | `subagent_message` | Steer a running child or resume a finished child by runtime name |
 | `subagents_list` | List valid visible global and trusted project profiles, plus diagnostics |
-| `ask_question` | Child-only tool for asking the parent one question and waiting for its reply |
+| `ask_question` | Child-only tool for asking the parent its open questions in one call and waiting for its reply |
 
 There is also a `/subagent <agent> <task>` command.
 

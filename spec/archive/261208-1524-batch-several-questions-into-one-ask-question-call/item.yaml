@@ -1,0 +1,17 @@
+schema_version: 2
+id: 261208-1524-batch-several-questions-into-one-ask-question-call
+title: Batch several questions into one ask_question call
+kind: work-item
+work_type: feature
+parent: null
+route: quick-plan
+status: completed
+superseded_by: null
+created_at: '2026-12-08T15:24:12+01:00'
+updated_at: '2026-12-08T15:33:18+01:00'
+external_refs:
+- system: library-of-alexandria
+  type: spec-item
+  key: 261208-1254-batch-subagent-questions-into-one-call-in-gamemaster
+wiki_refs:
+- wiki/architecture/messaging-and-resume.md

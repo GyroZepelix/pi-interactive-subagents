@@ -361,3 +361,12 @@ Use this shape for new entries:
 - Wiki pages changed: `wiki/research/agy-custom-agent-tool-surface.md`, `wiki/index.md`.
 - Verification: deprecation log lines and tool list confirmed in local agy logs and transcript; map entries confirmed in source at `HEAD`.
 - Notes: `wiki/research/` has no hub yet, so the record is routed from `wiki/index.md`; hub addition is left to Wiki Lint.
+
+## [2026-12-08] dream | ask_question batching guidance contract
+
+- Trigger: `/dream` run after Gamemaster checkpoint: 261208-1524-batch-several-questions-into-one-ask-question-call/direct.
+- Inputs: current conversation, `pi-extension/subagents/subagent-runtime-control.ts`, `test/test.ts`, `README.md`, `spec/archive/261208-1524-batch-several-questions-into-one-ask-question-call/` (plan, verification, outcome), `npm test`.
+- Wiki pages changed: `wiki/architecture/messaging-and-resume.md`, `wiki/log.md`. The run's episode is discoverable through `wiki/dreams/episodes.jsonl`.
+- Disposition: MERGE `wiki/architecture/messaging-and-resume.md` "Pi can request the model again only after that tool result, continuing the same run" - appended the single-pending guard and one-call batching guidance clause.
+- Verification: re-read changed files, ran the metrics gate against the pre-write snapshot, ran memory safety scan.
+- Notes: child `PI_SUBAGENT_*` test-env leak was not stored because `wiki/conventions/development.md` already covers it; no lint-queue entries.

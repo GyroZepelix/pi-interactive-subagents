@@ -6735,6 +6735,27 @@ describe("subagent runtime control", () => {
       }
     });
 
+    it("guides the child to combine open questions into one numbered call", () => {
+      const dir = createTestDir();
+      const { tool, restore } = setupCapturingExtension(join(dir, "s.jsonl"));
+      try {
+        const guidance = [
+          tool.description,
+          tool.promptSnippet,
+          ...tool.promptGuidelines,
+          tool.parameters.properties.question.description,
+        ].join("\n");
+        assert.match(tool.description, /combine every question .* into one call/);
+        assert.match(tool.promptGuidelines.join("\n"), /combine them into one ask_question call/);
+        assert.match(guidance, /Q1, Q2/);
+        assert.match(guidance, /depends on/);
+        assert.doesNotMatch(guidance, /exactly one question|separate (ask_question )?calls|single freeform/i);
+      } finally {
+        restore();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
     it("rejects a second question while one is pending", async () => {
       const dir = createTestDir();
       const sessionFile = join(dir, "s.jsonl");
@@ -6743,7 +6764,7 @@ describe("subagent runtime control", () => {
         const first = tool.execute("c1", { question: "first?" }, undefined, undefined, {});
         await assert.rejects(
           tool.execute("c2", { question: "second?" }, undefined, undefined, {}),
-          /already has a pending question/,
+          /only one ask_question can be pending; combine your questions into one call/,
         );
         const request = readQuestionRequest(questionRequestPath(sessionFile));
         assert.ok(request);
