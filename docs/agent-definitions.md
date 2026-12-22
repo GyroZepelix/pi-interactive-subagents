@@ -91,6 +91,7 @@ Malformed YAML, unknown keys, invalid values, and invalid field types exclude th
 | `auto-exit` | YAML boolean | `true` for Pi when omitted. When true, the child shuts down and reports its final response only after Pi settles automatic retries, recovery, and queued continuation. Set `false` for a hands-on child that stays in its pane until the user exits it. |
 | `interactive` | YAML boolean | Inverse of the resolved `auto-exit` (so `false` for a Pi profile that omits both). Controls whether stall and recovery transitions wake the parent; the widget still updates. |
 | `background` | YAML boolean | `false`. When true, a new spawn runs in its own detached session on the private tmux server (`tmux -L pi-subagents`) even inside tmux, so the parent window is not split. Messaging, results, and resume are unchanged. It applies only to spawning: a later resume inside tmux opens a split pane. Without a tmux client every child is detached regardless of this field. Valid for every harness and at the top level of `model-chain` profiles. See [Headless and background mode](../README.md#headless-and-background-mode). |
+| `disable-default-append-system` | YAML boolean | `false`. Set `true` to append just the body instead of also inheriting `APPEND_SYSTEM.md`. Only on flat Pi profiles and individual `cli: pi` chain targets. No effect in `replace` or `task` mode. |
 | `system-prompt` | `append`, `replace`, or `task` | `append` for Pi when omitted. `append` and `replace` pass the body through the corresponding Pi system-prompt flag; `task` places it in the child's first message ahead of the task. See [Body routing](#body-routing). |
 | `session-mode` | `standalone`, `lineage-only`, or `fork` | `lineage-only` for Pi when omitted. See [Session modes](#session-modes). |
 | `cwd` | Non-empty string | Active context cwd. Absolute values are used directly. Relative profile values resolve from the global Pi agent directory; a runtime `cwd` override resolves from the active context cwd. |
@@ -106,6 +107,7 @@ For the Pi harness (flat profiles with `cli` omitted or `pi`, and `cli: pi` mode
 | --- | --- |
 | `auto-exit` | `true` |
 | `system-prompt` | `append` |
+| `disable-default-append-system` | `false` |
 | `session-mode` | `lineage-only` |
 
 Explicit values are honored unchanged. `interactive` keeps following the resolved `auto-exit` unless it is set explicitly. AGY and Claude launches are unaffected: they do not use these fields, and their sessions stay `standalone`. Resuming an existing child replays its stored snapshot and always auto-exits, so children launched before this change resume as before.
@@ -202,12 +204,12 @@ model-chain:
 
 Retain its existing Markdown body. The package does not edit global profiles or provider configuration.
 
-The top-level `name`, `description`, `builtin-tools`, `cwd`, `background`, Markdown body, and `disable-model-invocation` are shared. Shared built-ins may contain only `read`, `grep`, `find`, and `ls`. Top-level `cli`, `model`, `thinking`, `mcp-servers`, `extensions`, `skill`/`skills`, `inherit-skills`, `subagent_agents`, `session-mode`, `system-prompt`, `auto-exit`, and `interactive` are invalid even when empty. Runtime `model` overrides are also rejected; runtime `cwd` overrides remain available.
+The top-level `name`, `description`, `builtin-tools`, `cwd`, `background`, Markdown body, and `disable-model-invocation` are shared. Shared built-ins may contain only `read`, `grep`, `find`, and `ls`. Top-level `cli`, `model`, `thinking`, `mcp-servers`, `extensions`, `skill`/`skills`, `inherit-skills`, `subagent_agents`, `session-mode`, `system-prompt`, `disable-default-append-system`, `auto-exit`, and `interactive` are invalid even when empty. Runtime `model` overrides are also rejected; runtime `cwd` overrides remain available.
 
 Every target must contain exactly a supported `cli` and non-empty `model`, with these optional fields:
 
 - `cli: agy`: `thinking` only.
-- `cli: pi`: `thinking`, `extensions`, `session-mode`, and `system-prompt`.
+- `cli: pi`: `thinking`, `extensions`, `session-mode`, `system-prompt`, and `disable-default-append-system`.
 
 Claude targets, unknown target keys, nulls, empty values, skills, nesting, lifecycle controls, and mutation/shell built-ins exclude the complete profile with target-indexed diagnostics. Pi target extensions use the exact package resolution rules below. They remain complete trusted extension grants and can register tools, hooks, commands, or providers; the chain's shared built-in restriction is not an extension sandbox.
 
@@ -285,12 +287,22 @@ New Pi capability snapshots store only each server's ordered name, canonical sou
 
 ## Body routing
 
-- With `system-prompt: append` (the Pi default when omitted), the body is written to a private launch artifact and passed with `--append-system-prompt`, keeping Pi's own system prompt.
+- With `system-prompt: append` (the Pi default), Pi keeps its system prompt. The extension passes the saved default, if any, then the unchanged profile body as separate `--append-system-prompt` files.
 - With `system-prompt: replace`, it is passed with `--system-prompt` and replaces Pi's system prompt.
 - With `system-prompt: task`, no system-prompt flag is passed. The body is prepended to the child's first user message, ahead of the task: inside the task wrapper in `standalone` and `lineage-only` modes, and before the direct task in `fork` mode. Use it when the role text must survive a provider or extension that rewrites or replaces the system prompt, or when the body is task framing rather than standing identity. The snapshot stores no separate identity; a resumed child keeps the body through its existing conversation.
 - In Pi `standalone` and `lineage-only` modes, the task is wrapped with lifecycle instructions and delivered through a private task artifact. In Pi `fork` mode, inherited conversation context supplies the surrounding context and the task is delivered directly.
 - For `cli: claude`, the body is passed to Claude Code as an appended system prompt.
 - For `cli: agy`, the body is always the generated primary agent's system prompt. `system-prompt` is unsupported.
+
+### Which default is appended?
+
+When preparing a new Pi append-mode launch, the extension selects **one** file: the trusted `<child-cwd>/.pi/APPEND_SYSTEM.md` if present, otherwise `<child-agent-dir>/APPEND_SYSTEM.md`. It never searches ancestor directories. If neither is available or you set `disable-default-append-system: true`, only the profile body is appended. In `replace` and `task` modes Pi handles default append discovery itself.
+
+The active trust decision applies only when both the working directory and Pi agent directory match. Otherwise the extension checks the child's Pi trust store. Only when no decision exists can `defaultProjectTrust: always` in the child's agent-directory settings grant trust. It never prompts for trust or takes permission from project settings.
+
+Resume (including a winning Pi chain target) reuses the saved append text and body, even if the files change, disappear, or project trust is withdrawn. Snapshots with no saved default, including older ones, continue to append only the body. Spawn a new child to use current instructions and permissions.
+
+Inherited text is not rewritten. Flat and native-resumed Pi children have `ask_question`, not the parent's `ask_user_question`. Autonomous chain attempts have neither tool.
 
 ## Session modes
 
@@ -363,7 +375,7 @@ AGY runs with `--output-format json`, the effective `--model`, and profile `thin
 
 Reading outside the workspaces requires the operator-managed global policy in `~/.gemini/antigravity-cli/settings.json`: `permissions.allow` containing `read_file(*)`, and `permissions.deny` containing `write_file(*)` plus absolute secret paths. See [AGY permission policy](../README.md#agy-permission-policy) for the snippet and caveats: the policy also governs interactive AGY use, denies every AGY file write, and cannot exclude in-repository secrets because path globs are unsupported. The extension only reads this file. Before each AGY launch or resume it checks for the two rules and, when they are missing or the file is missing, unreadable, or invalid, appends one non-blocking warning line to the acknowledgment.
 
-AGY profiles accept only `name`, `description`, `model`, `thinking`, `cwd`, `background`, the Markdown body, `disable-model-invocation`, `cli`, and `builtin-tools`. Explicit `mcp-servers`, `extensions`, `skill` or `skills`, `inherit-skills`, `subagent_agents`, `system-prompt`, `session-mode`, `auto-exit`, and `interactive` fields are invalid, including empty values. `write`, `edit`, `bash`, `powershell`, and `codemode` are also invalid AGY built-ins.
+AGY profiles accept only `name`, `description`, `model`, `thinking`, `cwd`, `background`, the Markdown body, `disable-model-invocation`, `cli`, and `builtin-tools`. Explicit `mcp-servers`, `extensions`, `skill` or `skills`, `inherit-skills`, `subagent_agents`, `system-prompt`, `disable-default-append-system`, `session-mode`, `auto-exit`, and `interactive` fields are invalid, including empty values. `write`, `edit`, `bash`, `powershell`, and `codemode` are also invalid AGY built-ins.
 
 AGY is one-shot. `subagent_message` rejects active steering without pane input. After successful completion, the same runtime name starts a one-shot continuation from the exact persisted conversation and workspace boundary. Terminal `ERROR`, `CANCELLED`, `INTERRUPTED`, waiting/unknown status, malformed JSON, denied actions, empty response, missing conversation ID, non-zero exit, and bounded stderr diagnostics are surfaced as failures without Pi or Claude fallback. A missing pane advertises resume only when a valid prior conversation snapshot, stored cwd, additional workspaces, and generated agent remain replayable.
 
@@ -371,7 +383,7 @@ Use this flat form when AGY must be the only target. For ordered AGY-to-Pi fallb
 
 ## Claude CLI limitations
 
-`cli: claude` uses the existing Claude Code launch path rather than a Pi child. It applies `model`, `cwd`, the Markdown body as an appended system prompt, and lifecycle tracking. Pi-specific `skills`, `thinking`, `session-mode`, `system-prompt` mode selection, nested-spawn allowlists, and resume snapshots do not configure Claude Code. Declaring `builtin-tools`, `mcp-servers`, `extensions`, or `inherit-skills` on a `cli: claude` profile is invalid, even when the value is explicitly empty, because those capability fields cannot be enforced for Claude Code. Running Claude children can receive live messages, but finished Claude children cannot be resumed through `subagent_message`. Use `cli: pi` when those isolation and resume guarantees are required.
+`cli: claude` uses the existing Claude Code launch path rather than a Pi child. It applies `model`, `cwd`, the Markdown body as an appended system prompt, and lifecycle tracking. Pi-specific `skills`, `thinking`, `session-mode`, `system-prompt` mode selection, nested-spawn allowlists, and resume snapshots do not configure Claude Code. Declaring `builtin-tools`, `mcp-servers`, `extensions`, `inherit-skills`, or `disable-default-append-system` on a `cli: claude` profile is invalid, even when the value is explicitly empty. Running Claude children can receive live messages, but finished Claude children cannot be resumed through `subagent_message`. Use `cli: pi` when those isolation and resume guarantees are required.
 
 ## Troubleshooting
 

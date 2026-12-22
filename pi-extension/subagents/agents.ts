@@ -54,6 +54,7 @@ export interface ParsedAgentModelChainTarget {
   extensions: AgentExtensionSelector[];
   sessionMode?: SubagentSessionMode;
   systemPromptMode?: SystemPromptMode;
+  disableDefaultAppendSystem?: boolean;
 }
 
 export interface AgentModelChainTarget extends ParsedAgentModelChainTarget {
@@ -80,6 +81,7 @@ export interface ParsedAgentDefinition {
   /** Launch new spawns on the private detached tmux server even inside tmux. */
   background?: boolean;
   systemPromptMode?: SystemPromptMode;
+  disableDefaultAppendSystem?: boolean;
   sessionMode?: SubagentSessionMode;
   cwd?: string;
   cli?: AgentCli;
@@ -145,6 +147,7 @@ const SUPPORTED_FIELDS = new Set([
   "interactive",
   "background",
   "system-prompt",
+  "disable-default-append-system",
   "session-mode",
   "cwd",
   "cli",
@@ -289,11 +292,12 @@ function optionalBoolean(
   field: string,
   filePath: string,
   diagnostics: AgentDiagnostic[],
+  diagnosticField = field,
 ): boolean | undefined {
   const value = frontmatter[field];
   if (value === undefined) return undefined;
   if (typeof value !== "boolean") {
-    diagnostics.push(diagnostic(filePath, field, "must be a YAML boolean (true or false)"));
+    diagnostics.push(diagnostic(filePath, diagnosticField, "must be a YAML boolean (true or false)"));
     return undefined;
   }
   return value;
@@ -630,7 +634,7 @@ function modelChainTargets(
       ));
     }
     const allowed = cli === "pi"
-      ? new Set(["cli", "model", "thinking", "extensions", "session-mode", "system-prompt"])
+      ? new Set(["cli", "model", "thinking", "extensions", "session-mode", "system-prompt", "disable-default-append-system"])
       : new Set(["cli", "model", "thinking"]);
     for (const key of Object.keys(record)) {
       if (!allowed.has(key)) {
@@ -660,7 +664,11 @@ function modelChainTargets(
     }
     let sessionMode: SubagentSessionMode | undefined;
     let systemPromptMode: SystemPromptMode | undefined;
+    let disableDefaultAppendSystem: boolean | undefined;
     if (cli === "pi") {
+      disableDefaultAppendSystem = optionalBoolean(
+        record, "disable-default-append-system", filePath, diagnostics, `${field}.disable-default-append-system`,
+      );
       const beforeSession = diagnostics.length;
       sessionMode = optionalEnum(record, "session-mode", SESSION_MODE_VALUES, filePath, diagnostics);
       if (diagnostics.length > beforeSession && diagnostics[diagnostics.length - 1].field === "session-mode") {
@@ -673,7 +681,13 @@ function modelChainTargets(
       }
     }
     if ((cli === "agy" || cli === "pi") && model) {
-      targets.push({ cli, model, extensions, ...(thinking ? { thinking } : {}), ...(sessionMode ? { sessionMode } : {}), ...(systemPromptMode ? { systemPromptMode } : {}) });
+      targets.push({
+        cli, model, extensions,
+        ...(thinking ? { thinking } : {}),
+        ...(sessionMode ? { sessionMode } : {}),
+        ...(systemPromptMode ? { systemPromptMode } : {}),
+        ...(disableDefaultAppendSystem !== undefined ? { disableDefaultAppendSystem } : {}),
+      });
     }
   }
   return targets;
@@ -791,7 +805,7 @@ export function parseAgentDefinition(
   if (modelChain !== undefined) {
     for (const field of [
       "cli", "model", "thinking", "extensions", "mcp-servers", "skill", "skills", "inherit-skills", "subagent_agents",
-      "session-mode", "system-prompt", "auto-exit", "interactive",
+      "session-mode", "system-prompt", "disable-default-append-system", "auto-exit", "interactive",
     ] as const) {
       if (hasOwn(frontmatter, field)) {
         diagnostics.push(diagnostic(filePath, field, `cannot be used with model-chain; move target-local settings into each target`));
@@ -809,7 +823,7 @@ export function parseAgentDefinition(
     }
   }
   if (cli === "claude") {
-    for (const field of ["builtin-tools", "mcp-servers", "extensions", "inherit-skills"] as const) {
+    for (const field of ["builtin-tools", "mcp-servers", "extensions", "inherit-skills", "disable-default-append-system"] as const) {
       if (hasOwn(frontmatter, field)) {
         diagnostics.push(
           diagnostic(filePath, field, `cannot be used with cli: claude; ${field} is Pi-only`),
@@ -826,6 +840,7 @@ export function parseAgentDefinition(
       "inherit-skills",
       "subagent_agents",
       "system-prompt",
+      "disable-default-append-system",
       "session-mode",
       "auto-exit",
       "interactive",
@@ -853,6 +868,7 @@ export function parseAgentDefinition(
 
   const inheritSkills = optionalBoolean(frontmatter, "inherit-skills", filePath, diagnostics);
   const background = optionalBoolean(frontmatter, "background", filePath, diagnostics);
+  const disableDefaultAppendSystem = optionalBoolean(frontmatter, "disable-default-append-system", filePath, diagnostics);
   const agent: ParsedAgentDefinition = {
     name,
     description: optionalString(frontmatter, "description", filePath, diagnostics),
@@ -868,6 +884,7 @@ export function parseAgentDefinition(
     autoExit: optionalBoolean(frontmatter, "auto-exit", filePath, diagnostics),
     interactive: optionalBoolean(frontmatter, "interactive", filePath, diagnostics),
     ...(background !== undefined ? { background } : {}),
+    ...(disableDefaultAppendSystem !== undefined ? { disableDefaultAppendSystem } : {}),
     systemPromptMode: optionalEnum(
       frontmatter,
       "system-prompt",

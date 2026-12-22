@@ -98,6 +98,8 @@ Inspect the requested area and report concise findings with file references.
 
 Pi profiles that omit `auto-exit`, `system-prompt`, or `session-mode` now default to `auto-exit: true`, `system-prompt: append`, and `session-mode: lineage-only`: the child finishes and reports back on its own, its body is appended to Pi's system prompt, and its session nests under the parent in `/resume`. Earlier releases defaulted to a child that waited in its pane, a body inserted into the task, and a standalone session, so profiles that relied on omitted fields behave differently. Opt out per profile with `auto-exit: false`, `system-prompt: task` (body in the first message ahead of the task, the old behavior) or `replace`, or `session-mode: standalone` (or `fork`). AGY and Claude profiles and resumes of existing children are unchanged. See [Pi defaults for omitted fields](docs/agent-definitions.md#pi-defaults-for-omitted-fields).
 
+In append mode, a new Pi child gets one default before the profile body: the trusted `<child-cwd>/.pi/APPEND_SYSTEM.md` if present, otherwise `<child-agent-dir>/APPEND_SYSTEM.md` if present. Set `disable-default-append-system: true` (YAML boolean, default `false`) on a flat Pi profile or an individual `cli: pi` chain target to append just the body. Resume reuses the saved text even after edits or trust changes; spawn fresh to pick up changes. See [Body routing](docs/agent-definitions.md#body-routing).
+
 The package also ships a `subagent-profiles` skill that guides agents when they create or edit profile files.
 
 ### Subagent-only capability registries
@@ -218,7 +220,7 @@ model-chain:
 
 `flash-reviewer` uses the same three targets with `thinking: high`, its own description, and its existing Markdown body. These are migration examples only—the package does not edit user profiles, settings, credentials, or provider packages.
 
-Chain targets support only `cli: agy` and `cli: pi`. Shared built-ins are limited to `read`, `grep`, `find`, and `ls`; skills and nested spawning are forbidden. AGY targets own `model` and optional `thinking`. Pi targets may also own `extensions`, `session-mode`, and `system-prompt`. A target extension remains a complete trusted executable grant, not a provider-only sandbox.
+Chain targets support only `cli: agy` and `cli: pi`. Shared built-ins are limited to `read`, `grep`, `find`, and `ls`; skills and nested spawning are forbidden. AGY targets own `model` and optional `thinking`. Pi targets may also own `extensions`, `session-mode`, `system-prompt`, and `disable-default-append-system`. A target extension remains a complete trusted executable grant, not a provider-only sandbox.
 
 ## Tools
 
@@ -270,7 +272,7 @@ Names are unique within one parent session and remain registered after a child f
 
 ### Ask the parent
 
-Every flat or native-resumed Pi child receives `ask_question`, even when its profile has no ordinary tools. Chain attempts omit it so a fallback operation cannot emit an intermediate question instead of its single final result. In supported children, calling it atomically publishes a correlated question and keeps the tool pending, so no follow-up model request can occur while the answer is missing. The parent replies through `subagent_message`; the protected child input handler consumes that private answer without queueing a second user turn, returns it as the tool result, and the same agent run continues.
+Inherited instructions are not rewritten to match child tools. Flat and native-resumed Pi children receive `ask_question`, not the parent's `ask_user_question`, even when the profile has no ordinary tools. Autonomous chain attempts have neither tool so they cannot emit an intermediate question instead of a single final result. In supported children, calling it atomically publishes a correlated question and keeps the tool pending, so no follow-up model request can occur while the answer is missing. The parent replies through `subagent_message`; the protected child input handler consumes that private answer without queueing a second user turn, returns it as the tool result, and the same agent run continues.
 
 ### Recover an unresponsive child
 
@@ -292,7 +294,7 @@ A declared extension is a grant to execute the complete trusted extension with t
 
 Child extension order is protected runtime control first, optional spawning control second, required built-in codemode/tool-search support, protected filtered MCP control when granted, selected profile extensions in resolved order, and tool-free capability activation last. This keeps framework and selected ambient MCP names protected while preserving Pi-native exposure and activating selected built-ins and trusted extension tools before model requests. Nested spawning is granted only by a non-empty `subagent_agents` field, and `PI_SUBAGENT_ALLOWED` pins the child to those effective names. Listing spawning controls under `builtin-tools` is invalid.
 
-Project-controlled prompts are read only when `ctx.isProjectTrusted()` is true. `builtin-tools` and `extensions` are Pi-only for `cli: claude` and make such a profile invalid, even when explicitly empty. For `cli: agy`, `builtin-tools` is the strict native-tool allowlist; Pi extensions and lifecycle fields are unsupported and explicitly rejected.
+Project profiles require `ctx.isProjectTrusted()`. A project `APPEND_SYSTEM.md` requires trust in the child's working directory under its effective Pi agent directory. `builtin-tools` and `extensions` are Pi-only for `cli: claude` and make such a profile invalid, even when explicitly empty. For `cli: agy`, `builtin-tools` is the strict native-tool allowlist; Pi extensions and lifecycle fields are unsupported and explicitly rejected.
 
 For `model-chain`, all flat target and lifecycle fields are rejected at the top level. The profile body, identity, cwd, and read built-ins are shared. Each target owns only its documented harness fields, and Pi extension selectors use the same exact read-only package resolution as flat profiles. Exhaustion matching accepts durable quota, usage-limit, subscription, billing, budget, and depleted-credit wording plus bare terminal 429 and `resource_exhausted` separator/case variants. Bare 429 and resource exhaustion may represent temporary throttling; choosing fallback on those signals intentionally accepts that ambiguity. Attempt provenance stores only target index/count, harness, model, elapsed time, outcome, and a fixed bounded reason—never task text or raw provider payloads.
 

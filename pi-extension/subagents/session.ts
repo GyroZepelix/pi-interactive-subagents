@@ -135,6 +135,7 @@ export interface VersionedSubagentLoadoutV1 extends SubagentLoadoutBase {
 export interface VersionedSubagentLoadoutV2 extends SubagentLoadoutBase {
   version: 2;
   capabilityMode: "mcp-capabilities";
+  defaultAppendSystem?: string;
   builtinTools: string[];
   grantSpawning: boolean;
   mcpServerReferences: McpServerReference[];
@@ -150,6 +151,7 @@ export interface VersionedSubagentLoadoutV2 extends SubagentLoadoutBase {
 export interface VersionedSubagentLoadoutV3 extends SubagentLoadoutBase {
   version: 3;
   capabilityMode: "registry-capabilities";
+  defaultAppendSystem?: string;
   builtinTools: string[];
   grantSpawning: boolean;
   mcpServerReferences: McpServerReference[];
@@ -320,6 +322,14 @@ function hasValidVersionedFields(loadout: Record<string, unknown>): boolean {
     : spawnable === null;
 }
 
+// Only v2/v3 append snapshots may add the exact default captured at launch.
+function hasPromptSnapshotFields(loadout: Record<string, unknown>, fields: ReadonlySet<string>): boolean {
+  if (!("defaultAppendSystem" in loadout)) return hasExactFields(loadout, fields);
+  return loadout.systemPromptMode === "append" &&
+    typeof loadout.defaultAppendSystem === "string" &&
+    hasExactFields(loadout, new Set([...fields, "defaultAppendSystem"]));
+}
+
 function isVersionedSubagentLoadout(loadout: Record<string, unknown>): boolean {
   if (loadout.version === 1) {
     return (
@@ -330,7 +340,7 @@ function isVersionedSubagentLoadout(loadout: Record<string, unknown>): boolean {
   }
   if (loadout.version === 3) {
     return (
-      hasExactFields(loadout, VERSIONED_V3_LOADOUT_FIELDS) &&
+      hasPromptSnapshotFields(loadout, VERSIONED_V3_LOADOUT_FIELDS) &&
       loadout.capabilityMode === "registry-capabilities" &&
       hasValidVersionedFields(loadout) &&
       areCanonicalMcpServerReferences(loadout.mcpServerReferences) &&
@@ -340,7 +350,7 @@ function isVersionedSubagentLoadout(loadout: Record<string, unknown>): boolean {
   }
   if (loadout.version !== 2) return false;
   return (
-    hasExactFields(loadout, VERSIONED_V2_LOADOUT_FIELDS) &&
+    hasPromptSnapshotFields(loadout, VERSIONED_V2_LOADOUT_FIELDS) &&
     loadout.capabilityMode === "mcp-capabilities" &&
     hasValidVersionedFields(loadout) &&
     // Version 2 predates capability registries; registry scopes require version 3.

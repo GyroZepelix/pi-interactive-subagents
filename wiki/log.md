@@ -370,3 +370,19 @@ Use this shape for new entries:
 - Disposition: MERGE `wiki/architecture/messaging-and-resume.md` "Pi can request the model again only after that tool result, continuing the same run" - appended the single-pending guard and one-call batching guidance clause.
 - Verification: re-read changed files, ran the metrics gate against the pre-write snapshot, ran memory safety scan.
 - Notes: child `PI_SUBAGENT_*` test-env leak was not stored because `wiki/conventions/development.md` already covers it; no lint-queue entries.
+
+## [2026-12-22] update | Pi append prompt selection and replay
+
+- Trigger: Pi target field lists and the v2/v3 loadout description no longer covered saved default append text.
+- Inputs: `pi-extension/subagents/agents.ts`, `pi-extension/subagents/index.ts`, `pi-extension/subagents/session.ts`, `docs/agent-definitions.md`, `test/test.ts`.
+- Wiki pages changed: `wiki/conventions/agent-profiles.md`, `wiki/architecture/data-ownership.md`, `wiki/index.md`, `wiki/log.md`.
+- Verification: checked parser, child trust selection, exact snapshot fields and native replay against the passing `APPEND_SYSTEM` tests.
+- Notes: existing snapshots without saved default text stay body-only in append mode.
+
+## [2026-12-22] dream | Pi append flag handling
+
+- Trigger: Gamemaster checkpoint: 261222-1501-restore-default-append-system-md-for-pi-append-mode-subagents/direct.
+- Inputs: `pi-extension/subagents/index.ts`, `test/test.ts`, Pi's `dist/core/resource-loader.js` and `spec/archive/261222-1501-restore-default-append-system-md-for-pi-append-mode-subagents/verification.md`.
+- Wiki pages changed: `wiki/conventions/runtime-safety.md` and `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
+- Verification: compared the launch and replay command builder with both Pi loader versions and the model-free prompt-order tests.
+- Notes: profile selection and snapshot semantics were already covered; no observation or lint-queue additions.

@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getAgentDir, keyHint } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, keyHint, ProjectTrustStore, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { Box, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { dirname, join, resolve } from "node:path";
@@ -1237,11 +1237,45 @@ function prepareAgentSandbox(
   };
 }
 
+/** A session-only trust decision applies only to the active Pi context. */
+function childProjectTrusted(
+  cwd: string,
+  agentDir: string,
+  activeCwd: string,
+  activeProjectTrusted: boolean,
+): boolean {
+  if (resolve(cwd) === resolve(activeCwd) && resolve(agentDir) === resolve(getAgentConfigDir())) {
+    return activeProjectTrusted === true;
+  }
+  try {
+    const decision = new ProjectTrustStore(agentDir).get(cwd);
+    if (decision !== null) return decision;
+    // Never let project settings authorize their own prompt.
+    return SettingsManager.create(cwd, agentDir, { projectTrusted: false }).getDefaultProjectTrust() === "always";
+  } catch {
+    return false;
+  }
+}
+
+function readDefaultAppendSystem(cwd: string, agentDir: string, projectTrusted: boolean): string | undefined {
+  const projectPath = join(cwd, ".pi", "APPEND_SYSTEM.md");
+  const path = projectTrusted && isExistingFile(projectPath)
+    ? projectPath
+    : join(agentDir, "APPEND_SYSTEM.md");
+  try {
+    return isExistingFile(path) ? readFileSync(path, "utf8") : undefined;
+  } catch {
+    // Pi treats unreadable prompt paths as literal text. Never pass the source path.
+    return undefined;
+  }
+}
+
 function prepareAgentLaunch(
   params: Static<typeof SubagentParams>,
   agent: AgentDefinition,
   sandbox: PreparedAgentSandbox,
   activeCwd: string,
+  activeProjectTrusted: boolean,
 ): { launch: PreparedAgentLaunch } | { error: string } {
   if (agent.modelChain && params.model !== undefined) {
     return {
@@ -1283,6 +1317,7 @@ function prepareAgentLaunch(
         autoExit: true,
         interactive: false,
         systemPromptMode: target.systemPromptMode,
+        disableDefaultAppendSystem: target.disableDefaultAppendSystem,
         sessionMode: target.sessionMode,
       });
       const targetSandbox = prepareAgentSandbox(definition);
@@ -1292,6 +1327,7 @@ function prepareAgentLaunch(
         definition,
         targetSandbox.sandbox,
         activeCwd,
+        activeProjectTrusted,
       );
       if ("error" in preparedTarget) return preparedTarget;
       if ("chainTargets" in preparedTarget.launch) {
@@ -1340,6 +1376,14 @@ function prepareAgentLaunch(
       return { error: error instanceof Error ? error.message : String(error) };
     }
   }
+  const defaultAppendSystem =
+    harness === "pi" && systemPromptMode === "append" && identity && !agent.disableDefaultAppendSystem
+      ? readDefaultAppendSystem(
+        targetCwdForSession,
+        effectiveAgentDir,
+        childProjectTrusted(targetCwdForSession, effectiveAgentDir, activeCwd, activeProjectTrusted),
+      )
+      : undefined;
   const loadoutBase = {
     agent: normalizedParams.agent ?? null,
     builtinTools: [...sandbox.builtinTools],
@@ -1351,6 +1395,7 @@ function prepareAgentLaunch(
     thinking: effectiveThinking ?? null,
     systemPromptMode: systemPromptMode ?? null,
     identity: systemPromptMode && identity ? identity : null,
+    ...(defaultAppendSystem !== undefined ? { defaultAppendSystem } : {}),
     spawnable: grantSpawning ? [...agent.subagentAgents] : null,
     autoExit: agent.autoExit ?? false,
     cwd: targetCwdForSession,
@@ -1507,7 +1552,7 @@ function validateLoadoutPreflight(loadout: SubagentLoadout): string | null {
   return null;
 }
 
-type ArtifactKind = "sysprompt" | "task" | "message";
+type ArtifactKind = "sysprompt" | "default-append" | "task" | "message";
 
 function buildArtifactPath(opts: {
   artifactDir: string;
@@ -1553,19 +1598,26 @@ function applySandboxToParts(
     parts.push("--model", shellEscape(model));
   }
 
-  if (loadout.identity) {
-    const flag = loadout.systemPromptMode === "replace" ? "--system-prompt" : "--append-system-prompt";
+  function addPrompt(kind: "default-append" | "sysprompt", flag: string, text: string) {
     const spPath = buildArtifactPath({
       artifactDir: opts.artifactDir,
       subdir: "context",
       name: opts.name,
       fallbackName: "subagent",
-      kind: "sysprompt",
+      kind,
       uniqueId: opts.artifactId,
     });
     mkdirSync(dirname(spPath), { recursive: true });
-    writeFileSync(spPath, loadout.identity, "utf8");
+    writeFileSync(spPath, text, "utf8");
     parts.push(flag, shellEscape(spPath));
+  }
+
+  if ("defaultAppendSystem" in loadout && loadout.defaultAppendSystem !== undefined) {
+    addPrompt("default-append", "--append-system-prompt", loadout.defaultAppendSystem);
+  }
+  if (loadout.identity) {
+    const flag = loadout.systemPromptMode === "replace" ? "--system-prompt" : "--append-system-prompt";
+    addPrompt("sysprompt", flag, loadout.identity);
   }
 
   const runtimeControlPath = join(SUBAGENTS_DIR, "subagent-runtime-control.ts");
@@ -3394,6 +3446,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           agentDefs,
           preparedSandbox.sandbox,
           ctx.cwd,
+          ctx.isProjectTrusted(),
         );
         if ("error" in preparedLaunch) {
           return {

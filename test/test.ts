@@ -1,6 +1,7 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import {
+import { syncBuiltinESMExports } from "node:module";
+import fs, {
   mkdtempSync,
   writeFileSync,
   readFileSync,
@@ -19,6 +20,7 @@ import {
   createAgentSession,
   DefaultPackageManager,
   DefaultResourceLoader,
+  ProjectTrustStore,
   SessionManager as PiSessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
@@ -526,6 +528,33 @@ describe("session.ts", () => {
       skillPaths: ["/home/u/.pi/agent/agents/.pi/skills/review/SKILL.md"],
       inheritSkills: false,
     };
+
+    it("accepts only original or exact APPEND_SYSTEM extensions on v2/v3 append snapshots", () => {
+      const sf = join(dir, "default-append.jsonl");
+      for (const sample of [legacySample, versionedSample, versionTwoSample, versionThreeSample]) {
+        const original = { ...sample, systemPromptMode: "append" as const };
+        writeSubagentLoadout(sf, original);
+        assert.deepEqual(readSubagentLoadout(sf), original);
+        const extended = { ...original, defaultAppendSystem: "Saved\n" };
+        writeSubagentLoadout(sf, extended);
+        if (!("version" in original) || original.version === 1) {
+          assert.equal(readSubagentLoadout(sf), null);
+          continue;
+        }
+        assert.deepEqual(readSubagentLoadout(sf), extended);
+        for (const invalid of [
+          { ...extended, defaultAppendSystem: null },
+          { ...extended, defaultAppendSystem: false },
+          { ...extended, extra: true },
+          { ...extended, model: undefined },
+          { ...extended, systemPromptMode: "replace" },
+          { ...extended, systemPromptMode: null, identity: null },
+        ]) {
+          writeFileSync(loadoutSidecarPath(sf), JSON.stringify(invalid));
+          assert.equal(readSubagentLoadout(sf), null);
+        }
+      }
+    });
 
     it("round-trips version 3 registry snapshots", () => {
       const sf = join(dir, "version-three.jsonl");
@@ -3625,7 +3654,12 @@ describe("subagent discovery", () => {
   });
 
   describe("Pi profile defaults for omitted fields", () => {
-    function prepareFromMarkdown(markdown: string, params: Record<string, unknown> = {}) {
+    function prepareFromMarkdown(
+      markdown: string,
+      params: Record<string, unknown> = {},
+      activeCwd = "/tmp",
+      trusted = false,
+    ) {
       const parsed = parseAgentDefinition(markdown, "/tmp/defaults-agent.md", "global");
       assert.ok(parsed.agent, JSON.stringify(parsed.diagnostics));
       const agent = {
@@ -3641,11 +3675,210 @@ describe("subagent discovery", () => {
         { agent: agent.name, name: "Runtime", task: "Do the work", ...params },
         agent,
         sandbox.sandbox,
-        "/tmp",
+        activeCwd,
+        trusted,
       );
       assert.ok("launch" in prepared, (prepared as any).error);
       return prepared.launch;
     }
+
+    describe("APPEND_SYSTEM", () => {
+      const role = "Role body.\n\nKeep this intact.";
+      const markdown = (fields = "", body = role) => `---\nname: reader\n${fields}\n---\n${body}`;
+      const append = "--append-system-prompt";
+
+      function promptFiles(loadout: SubagentLoadout, artifactDir: string, id: string, expectedFlags: string[]) {
+        const parts: string[] = [];
+        testApi.applySandboxToParts(parts, loadout, { artifactDir, name: "Reader", artifactId: id });
+        const flags = parts.filter((part) => part === append || part === "--system-prompt");
+        assert.deepEqual(flags, expectedFlags);
+        const paths = parts.flatMap((part, i) => {
+          if (!flags.includes(part)) return [];
+          const path = parts[i + 1].slice(1, -1).replaceAll("'\\''", "'");
+          assert.equal(parts[i + 1], shellEscape(path));
+          assert.equal(dirname(path), join(artifactDir, "context"));
+          return [path];
+        });
+        assert.equal(new Set(paths).size, paths.length);
+        return paths;
+      }
+
+      async function loadPrompts(loadout: SubagentLoadout, paths: string[], systemPrompt?: string) {
+        const loader = new DefaultResourceLoader({
+          cwd: loadout.cwd, agentDir: loadout.agentDir, settingsManager: SettingsManager.inMemory(),
+          noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+          appendSystemPrompt: paths.length ? paths : undefined, systemPrompt,
+        });
+        await loader.reload();
+        return loader.getAppendSystemPrompt();
+      }
+
+      it("passes the trusted default before the exact role and replays v2/v3 after changes", async () => {
+        await withIsolatedAgentEnv(async ({ projectDir, globalDir, globalAgentsDir }) => {
+          const project = join(projectDir, ".pi", "APPEND_SYSTEM.md");
+          const profile = join(globalAgentsDir, "reader.md");
+          const artifacts = join(globalDir, "reader's artifacts");
+          const original = "First line.\n\nSecond line.\n";
+          writeFileSync(join(globalDir, "APPEND_SYSTEM.md"), "Global");
+          for (const [version, fields] of [
+            [2, ""],
+            [3, "system-prompt: append\ndisable-default-append-system: false\ninherit-skills: false"],
+          ] as const) {
+            writeFileSync(project, original);
+            writeFileSync(profile, markdown(fields));
+            const spawn = (trusted: boolean) => prepareFromMarkdown(readFileSync(profile, "utf8"), {}, projectDir, trusted);
+            const launch = spawn(true);
+            const { loadout } = launch;
+            assert.equal(loadout.version, version);
+            assert.equal(loadout.defaultAppendSystem, original);
+            assert.equal(launch.fullTask.includes(original), false);
+            const paths = promptFiles(loadout, artifacts, `start-${version}`, [append, append]);
+            assert.deepEqual(paths.map((path) => readFileSync(path, "utf8")), [original, role]);
+            assert.deepEqual(await loadPrompts(loadout, paths), [original, role]);
+
+            const session = join(globalDir, `v${version}.jsonl`);
+            const { defaultAppendSystem, ...preFix } = loadout;
+            writeSubagentLoadout(session, preFix);
+            const oldPaths = promptFiles(readSubagentLoadout(session)!, artifacts, `old-${version}`, [append]);
+            assert.deepEqual(await loadPrompts(preFix, oldPaths), [role]);
+            writeSubagentLoadout(session, loadout);
+            writeFileSync(project, "Edited");
+            writeFileSync(profile, markdown(fields, "Changed role"));
+            assert.equal(spawn(true).loadout.defaultAppendSystem, "Edited");
+            new ProjectTrustStore(globalDir).set(projectDir, false);
+            const denied = spawn(false).loadout;
+            assert.equal(denied.defaultAppendSystem, "Global");
+            assert.equal(denied.identity, "Changed role");
+            rmSync(project);
+            assert.equal(spawn(true).loadout.defaultAppendSystem, "Global");
+            const saved = readSubagentLoadout(session);
+            assert.deepEqual(saved, loadout);
+            const replay = promptFiles(saved!, artifacts, `resume-${version}`, [append, append]);
+            assert.deepEqual(replay.map((path) => readFileSync(path, "utf8")), [original, role]);
+          }
+        });
+      });
+
+      it("uses only the child's trust and agent directory, never reading denied or unknown resources", async (t) => {
+        await withIsolatedAgentEnv(({ projectDir, globalDir }) => {
+          const child = join(projectDir, "nested");
+          mkdirSync(join(child, ".pi"), { recursive: true });
+          const project = join(child, ".pi", "APPEND_SYSTEM.md");
+          const settings = join(child, ".pi", "settings.json");
+          writeFileSync(project, "Child");
+          writeFileSync(settings, '{"defaultProjectTrust":"always"}');
+          writeFileSync(join(globalDir, "APPEND_SYSTEM.md"), "Global");
+          writeFileSync(join(projectDir, ".pi", "APPEND_SYSTEM.md"), "Parent");
+          const spawn = (cwd: string, trusted = true) => prepareFromMarkdown(markdown(), { cwd }, projectDir, trusted).loadout;
+          const reads = t.mock.method(fs, "readFileSync");
+          syncBuiltinESMExports();
+          try {
+            assert.equal(spawn(child).defaultAppendSystem, "Global");
+            assert.equal(existsSync(join(globalDir, "trust.json")), false);
+            writeFileSync(join(globalDir, "settings.json"), '{"defaultProjectTrust":"always"}');
+            const trust = new ProjectTrustStore(globalDir);
+            trust.set(child, false);
+            assert.equal(spawn(child).defaultAppendSystem, "Global");
+            assert.equal(spawn(projectDir, false).defaultAppendSystem, "Global");
+            writeFileSync(join(globalDir, "trust.json"), "invalid");
+            assert.equal(spawn(child).defaultAppendSystem, "Global");
+            const accessed = reads.mock.calls.map((call) => call.arguments[0]);
+            assert.ok(accessed.includes(join(globalDir, "APPEND_SYSTEM.md")));
+            assert.ok(!accessed.includes(project) && !accessed.includes(settings));
+            assert.ok(!accessed.includes(join(projectDir, ".pi", "APPEND_SYSTEM.md")));
+          } finally {
+            reads.mock.restore();
+            syncBuiltinESMExports();
+          }
+          rmSync(join(globalDir, "trust.json"));
+          assert.equal(spawn(child, false).defaultAppendSystem, "Child");
+          const local = join(child, ".pi", "agent");
+          mkdirSync(local);
+          writeFileSync(join(local, "APPEND_SYSTEM.md"), "Local");
+          assert.equal(spawn(child).defaultAppendSystem, "Local");
+          new ProjectTrustStore(local).set(child, true);
+          assert.equal(spawn(child, false).defaultAppendSystem, "Child");
+          rmSync(project);
+          assert.equal(spawn(child).defaultAppendSystem, "Local", "no ancestor prompt search");
+          const other = join(projectDir, ".pi", "agent");
+          mkdirSync(other);
+          writeFileSync(join(other, "APPEND_SYSTEM.md"), "Other");
+          assert.equal(spawn(projectDir).defaultAppendSystem, "Other", "same cwd but different agent dir");
+        });
+      });
+
+      it("keeps missing and opted-out defaults absent on replay; replace/task leave discovery to Pi", async () => {
+        await withIsolatedAgentEnv(async ({ projectDir, globalDir }) => {
+          const spawn = (fields: string) => prepareFromMarkdown(markdown(fields), {}, projectDir, true);
+          const missing = spawn("").loadout;
+          const source = join(globalDir, "APPEND_SYSTEM.md");
+          mkdirSync(source);
+          assert.ok(!("defaultAppendSystem" in spawn("").loadout), "not a readable file");
+          rmSync(source, { recursive: true });
+          writeFileSync(source, "New default");
+          const optOut = "disable-default-append-system: true";
+          for (const [id, loadout] of [["missing", missing], ["disabled", spawn(optOut).loadout]]) {
+            assert.ok(!("defaultAppendSystem" in loadout));
+            const session = join(globalDir, id);
+            writeSubagentLoadout(session, loadout);
+            const paths = promptFiles(readSubagentLoadout(session)!, globalDir, id, [append]);
+            assert.deepEqual(await loadPrompts(loadout, paths), [role]);
+          }
+          for (const mode of ["task", "replace"]) {
+            const { loadout, fullTask } = spawn(`${optOut}\nsystem-prompt: ${mode}`);
+            assert.ok(!("defaultAppendSystem" in loadout));
+            assert.equal(fullTask.includes(role), mode === "task");
+            const paths = promptFiles(loadout, globalDir, mode, mode === "task" ? [] : ["--system-prompt"]);
+            if (mode === "replace") assert.equal(readFileSync(paths[0], "utf8"), role);
+            assert.deepEqual(await loadPrompts(loadout, [], paths[0]), ["New default"]);
+          }
+        });
+      });
+
+      it("captures each Pi chain target separately and replays the native winner", async () => {
+        await withIsolatedAgentEnv(({ projectDir, globalDir }) => {
+          const project = join(projectDir, ".pi", "APPEND_SYSTEM.md");
+          writeFileSync(project, "Project");
+          const chain = markdown([
+            "model-chain:",
+            "  - { cli: agy, model: agy }",
+            "  - { cli: pi, model: one, disable-default-append-system: true }",
+            "  - { cli: pi, model: two, disable-default-append-system: false }",
+          ].join("\n"));
+          const { chainTargets } = prepareFromMarkdown(chain, {}, projectDir, true);
+          const [agy, first, winner] = chainTargets.map((entry: any) => entry.launch.loadout);
+          assert.equal(agy, null);
+          assert.ok(!("defaultAppendSystem" in first));
+          assert.equal(winner.defaultAppendSystem, "Project");
+          const sessionFile = join(globalDir, "winner.jsonl");
+          writeSubagentLoadout(sessionFile, winner);
+          registerName(globalDir, "reader", { sessionFile, sessionId: "winner" });
+          rmSync(project);
+          const entry = resolveNameInRegistry(globalDir, "reader");
+          assert.ok(entry && "sessionFile" in entry);
+          const saved = readSubagentLoadout(entry.sessionFile);
+          assert.deepEqual(saved, winner);
+          const paths = promptFiles(saved!, globalDir, "winner", [append, append]);
+          assert.deepEqual(paths.map((path) => readFileSync(path, "utf8")), ["Project", role]);
+        });
+      });
+
+      it("rejects pseudo-booleans and non-Pi or chain-root placements with indexed diagnostics", () => {
+        const key = "disable-default-append-system";
+        const targets = "model-chain:\n  - { cli: pi, model: one }\n  - { cli: pi, model: two }";
+        for (const [fields, field] of [
+          [`${key}: "true"`, key], [`${key}: 0`, key], [`${key}: null`, key],
+          [`cli: agy\n${key}: false`, key], [`cli: claude\n${key}: false`, key],
+          [`${key}: false\n${targets}`, key],
+          [targets.replace("model: two", `model: two, ${key}: "false"`), `model-chain[1].${key}`],
+          [targets.replace("pi, model: one", `agy, model: one, ${key}: true`), `model-chain[0].${key}`],
+        ]) {
+          const parsed = parseAgentDefinition(markdown(fields), "/tmp/reader.md", "global");
+          assert.equal(parsed.agent, null);
+          assert.ok(parsed.diagnostics.some((entry) => entry.field === field), fields);
+        }
+      });
+    });
 
     it("applyPiProfileDefaults fills only omitted Pi fields and leaves other harnesses untouched", () => {
       const base = { name: "x", body: "Role." } as any;

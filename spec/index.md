@@ -41,6 +41,7 @@ Repository-local planning and execution artifacts.
 | [Headless RPC-mode subagents](./archive/261122-1959-headless-rpc-mode-subagents/plan.md) | work-item | completed | 2026-11-22 |
 | [Optional and required MCP servers in agent profiles](./archive/261125-1133-optional-and-required-mcp-servers-in-agent-profiles/plan.md) | work-item | completed | 2026-11-25 |
 | [Batch several questions into one ask_question call](./archive/261208-1524-batch-several-questions-into-one-ask-question-call/plan.md) | work-item | completed | 2026-12-08 |
+| [Restore default APPEND_SYSTEM.md for Pi append-mode subagents](./archive/261222-1501-restore-default-append-system-md-for-pi-append-mode-subagents/plan.md) | work-item | completed | 2026-12-22 |
 <!-- spec-items:archive:end -->
 
 ## Templates
