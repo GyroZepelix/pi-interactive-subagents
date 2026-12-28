@@ -20,14 +20,9 @@ import {
   isCommandAvailable,
   muxSetupHint,
   createSurfaceOfKind,
-  findLiveTaggedPane,
-  tagSurface,
-  type LiveTaggedPaneLookup,
   type SurfaceKind,
-  sendCommand,
   sendLongCommand,
-  submitText,
-  pollForExit,
+  type pollForExit,
   closeSurface,
   shellEscape,
   readScreen,
@@ -35,10 +30,6 @@ import {
 } from "./tmux.ts";
 
 import {
-  countSessionEntryLines,
-  findLastAssistantMessage,
-  findLastAssistantProviderError,
-  getNewEntries,
   getSessionId,
   readNameRegistry,
   readSubagentLoadout,
@@ -46,7 +37,6 @@ import {
   registerName,
   resolveNameInRegistry,
   seedSubagentSessionFile,
-  summarizeSessionStats,
   writeSubagentLoadout,
   type SessionStats,
   type SubagentLoadout,
@@ -64,12 +54,7 @@ import {
   observeStatus,
   loadStatusConfig,
 } from "./status.ts";
-import {
-  getSubagentActivityFile,
-  readSubagentActivityFile,
-  type ActivityReadResult,
-  type SubagentActivityState,
-} from "./activity.ts";
+import type { ActivityReadResult, SubagentActivityState } from "./activity.ts";
 import {
   discoverAgentDefinitions,
   formatAgentDiagnostic,
@@ -91,15 +76,19 @@ import {
   type McpServerReference,
   type McpSupportTool,
 } from "./mcp-config.ts";
+import * as local from "./local-control.ts";
 import {
-  encodeQuestionAnswer,
-  questionAcknowledgmentPath,
-  questionRequestPath,
-  readQuestionAcknowledgment,
-  readQuestionRequest,
-  removeMatchingQuestionAcknowledgment,
-  removeMatchingQuestionRequest,
-} from "./question-protocol.ts";
+  buildArtifactPath,
+  getShellReadyDelayMs,
+  newSessionPath,
+  prepareActivityFile,
+  prepareSubagentDoneFile,
+  selectSurfaceKind,
+  sendPiResume,
+  sendPiSpawn,
+  tagChildSurface,
+  waitForShell,
+} from "./local-launch.ts";
 import {
   agyAdditionalWorkspaceRoots,
   agyAgentDefinitionPath,
@@ -294,15 +283,6 @@ function resolveSubagentPaths(
   const effectiveAgentDir =
     localAgentDir && existsSync(localAgentDir) ? localAgentDir : getAgentConfigDir();
   return { effectiveCwd, localAgentDir, effectiveAgentDir };
-}
-
-function getDefaultSessionDirFor(cwd: string, agentDir: string): string {
-  const safePath = `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
-  const sessionDir = join(agentDir, "sessions", safePath);
-  if (!existsSync(sessionDir)) {
-    mkdirSync(sessionDir, { recursive: true });
-  }
-  return sessionDir;
 }
 
 function resolveEffectiveSessionMode(
@@ -511,19 +491,6 @@ function widgetIcon(kind: StatusSnapshot["kind"]): string {
   }
 }
 
-/**
- * Wait long enough for a freshly created pane to finish shell startup.
- *
- * Some environments do extra shell-init work before the prompt is ready
- * (for example direnv/devenv), so the delay is configurable for users who hit
- * dropped commands. Keep the historical default at 500ms.
- */
-function getShellReadyDelayMs(): number {
-  const raw = process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS?.trim();
-  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 500;
-}
-
 function muxUnavailableResult() {
   return {
     content: [
@@ -546,48 +513,7 @@ function getArtifactDir(sessionDir: string, sessionId: string): string {
   return join(sessionDir, "artifacts", sessionId);
 }
 
-/**
- * Per-launch exit-code file written by the launch script (`completionSuffix`)
- * and consumed by `pollForExit`. Every launch and resume uses a fresh id, so a
- * leftover file can never finish a later run. Creates the parent directory.
- */
-function prepareSubagentDoneFile(artifactDir: string, launchId: string): string {
-  const doneFile = join(artifactDir, "subagent-done", `${launchId}.code`);
-  mkdirSync(dirname(doneFile), { recursive: true });
-  return doneFile;
-}
-
 const statusConfig = loadStatusConfig();
-
-/**
- * Choose where a child pane goes. A new spawn uses the private detached
- * server when the parent has no tmux client or its profile sets
- * `background: true`; a resume is detached only without a tmux client
- * (inside tmux a resume always splits). Everything else splits as before.
- */
-function selectSurfaceKind(options: {
-  purpose: "spawn" | "resume";
-  background?: boolean;
-  attached?: boolean;
-}): SurfaceKind {
-  const attached = options.attached ?? !!process.env.TMUX;
-  if (!attached) return "detached";
-  if (options.purpose === "spawn" && options.background === true) return "detached";
-  return "split";
-}
-
-/**
- * Best-effort pane tag recording the child's session (or AGY state) path and
- * completion file, so a later parent can detect a still-live child and steer
- * it instead of resuming a second process on the same session.
- */
-function tagChildSurface(surface: string, sessionPath: string, doneFile?: string): void {
-  try {
-    tagSurface(surface, { sessionPath, doneFile });
-  } catch {
-    // Tagging needs tmux 3.0+; a failed tag must never break the launch.
-  }
-}
 
 /** Optional `maxConcurrent` from config.json; undefined means unlimited. */
 let launchCap: number | undefined = statusConfig.maxConcurrent;
@@ -749,16 +675,12 @@ interface SubagentResult {
 /**
  * State for a launched (but not yet completed) subagent.
  */
-interface RunningSubagent {
+interface RunningSubagent extends local.LocalRun {
   id: string;
   name: string;
   task: string;
   agent?: string;
-  surface: string;
   startTime: number;
-  sessionFile: string;
-  launchScriptFile?: string;
-  activityFile?: string;
   activity?: SubagentActivityState;
   activityRead?: {
     ok: boolean;
@@ -768,9 +690,6 @@ interface RunningSubagent {
   };
   abortController?: AbortController;
   cli?: "pi" | "claude" | "agy";
-  sentinelFile?: string;
-  /** Exit-code file written by the launch script after the child exits. */
-  doneFile?: string;
   agyStdoutFile?: string;
   agyStderrFile?: string;
   agyStateFile?: string;
@@ -1552,37 +1471,6 @@ function validateLoadoutPreflight(loadout: SubagentLoadout): string | null {
   return null;
 }
 
-type ArtifactKind = "sysprompt" | "default-append" | "task" | "message";
-
-function buildArtifactPath(opts: {
-  artifactDir: string;
-  subdir: "context" | "subagent-resume";
-  name: string;
-  fallbackName: string;
-  kind: ArtifactKind;
-  uniqueId: string;
-  now?: Date;
-}): string {
-  if (!/^[a-zA-Z0-9_-]+$/.test(opts.uniqueId)) {
-    throw new Error("Artifact unique ID contains unsupported characters");
-  }
-  const safeName = opts.name
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-  const timestamp = (opts.now ?? new Date())
-    .toISOString()
-    .replace(/[:.]/g, "-")
-    .slice(0, 23);
-  return join(
-    opts.artifactDir,
-    opts.subdir,
-    `${safeName || opts.fallbackName}-${opts.kind}-${timestamp}-${opts.uniqueId}.md`,
-  );
-}
-
 /** Apply model, identity, and the snapshot's exact capability mode to a Pi command. */
 function applySandboxToParts(
   parts: string[],
@@ -1702,16 +1590,11 @@ function applyRunningActivityRead(
 function observeRunningSubagent(
   running: RunningSubagent,
   observedAt = Date.now(),
-  readActivity: (activityFile: string, runningChildId: string) => ActivityReadResult =
-    readSubagentActivityFile,
+  readActivity?: (activityFile: string, runningChildId: string) => ActivityReadResult,
 ) {
   if (running.cli !== undefined && running.cli !== "pi") return;
 
-  const activityFile = running.activityFile;
-  const read: ActivityReadResult = activityFile
-    ? readActivity(activityFile, running.id)
-    : { ok: false, reason: "missing" };
-  applyRunningActivityRead(running, read, observedAt);
+  applyRunningActivityRead(running, local.readActivity(running, readActivity), observedAt);
 }
 
 /**
@@ -1773,18 +1656,10 @@ function claimRuntimeName(
   return { name: normalized };
 }
 
-function canonicalSessionPath(sessionPath: string): string {
-  try {
-    return realpathSync(sessionPath);
-  } catch {
-    return resolve(sessionPath);
-  }
-}
-
 function claimResumeSession(sessionPath: string):
   | { key: string; release: () => void }
   | { error: string } {
-  const key = canonicalSessionPath(sessionPath);
+  const key = local.canonicalSessionPath(sessionPath);
   if (reservedResumeSessions.has(key)) {
     return { error: `Subagent session "${key}" is already being resumed.` };
   }
@@ -1822,19 +1697,13 @@ function resolveRunningByName(name: string):
   return { error: `Ambiguous subagent name "${requestedName}". Matches: ${candidates}` };
 }
 
-/**
- * Type a follow-up message into a running subagent's live pane. Newlines are
- * collapsed to spaces because each newline submits a turn in the child's TUI
- * editor; a multi-line message would otherwise fire as several partial turns.
- */
 function steerSubagent(
   running: RunningSubagent,
   message: string,
-  send: (surface: string, text: string) => void = submitText,
+  send?: (surface: string, text: string) => void,
 ): { ok: true } | { error: string } {
-  const flattened = message.replace(/\s*\n\s*/g, " ").trim();
   try {
-    send(running.surface, flattened);
+    local.submitMessage(running, message, send);
     return { ok: true };
   } catch (error: any) {
     return {
@@ -1874,11 +1743,10 @@ async function waitForWaitingReplyAcknowledgment(
   const pollMs = options.pollMs ?? WAITING_REPLY_ACK_POLL_MS;
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const readActivity = options.readActivity ?? readSubagentActivityFile;
   const deadline = now() + timeoutMs;
 
   for (;;) {
-    const read = readActivity(running.activityFile, running.id);
+    const read = local.readActivity(running, options.readActivity);
     applyRunningActivityRead(running, read, now());
     if (activityAcknowledgesReply(read, running.id, baselineSequence)) return true;
     if (now() >= deadline) return false;
@@ -1888,8 +1756,7 @@ async function waitForWaitingReplyAcknowledgment(
 
 function clearMatchingPendingQuestion(running: RunningSubagent, id: string): boolean {
   if (running.pendingQuestion?.id !== id) return false;
-  removeMatchingQuestionRequest(questionRequestPath(running.sessionFile), id);
-  removeMatchingQuestionAcknowledgment(questionAcknowledgmentPath(running.sessionFile), id);
+  local.clearQuestion(running, id);
   delete running.pendingQuestion;
   return true;
 }
@@ -1900,7 +1767,7 @@ function reconcilePendingQuestion(running: RunningSubagent): void {
   if (running.activity?.phase === "waiting") pending.sawWaiting = true;
   if (pending.confirmationPending) return;
 
-  if (readQuestionAcknowledgment(questionAcknowledgmentPath(running.sessionFile)) === pending.id) {
+  if (local.readAnswerId(running) === pending.id) {
     clearMatchingPendingQuestion(running, pending.id);
     return;
   }
@@ -1935,12 +1802,10 @@ async function waitForQuestionAcknowledgment(
   const pollMs = options.pollMs ?? WAITING_REPLY_ACK_POLL_MS;
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const readAcknowledgment = options.readAcknowledgment ?? readQuestionAcknowledgment;
-  const acknowledgmentFile = questionAcknowledgmentPath(running.sessionFile);
   const deadline = now() + timeoutMs;
 
   for (;;) {
-    if (readAcknowledgment(acknowledgmentFile) === id) return true;
+    if (local.readAnswerId(running, options.readAcknowledgment) === id) return true;
     if (now() >= deadline) return false;
     await sleep(Math.min(pollMs, Math.max(0, deadline - now())));
   }
@@ -2011,10 +1876,7 @@ async function handleSubagentSteer(
     pendingQuestion.answerSubmitted = true;
     pendingQuestion.confirmationPending = true;
     try {
-      (options.send ?? submitText)(
-        running.surface,
-        encodeQuestionAnswer(pendingQuestion.id, rawMessage),
-      );
+      local.submitAnswer(running, pendingQuestion.id, rawMessage, options.send);
     } catch (error: any) {
       if (running.pendingQuestion?.id === pendingQuestion.id) {
         pendingQuestion.answerSubmitted = false;
@@ -2091,7 +1953,7 @@ async function handleSubagentSteer(
   }
 
   if (waitingBaseline != null) running.pendingWaitingReply = true;
-  const steer = steerSubagent(running, message, options.send ?? submitText);
+  const steer = steerSubagent(running, message, options.send);
   if ("error" in steer) {
     running.pendingWaitingReply = false;
     return {
@@ -2150,10 +2012,7 @@ async function handleSubagentSteer(
 }
 
 /** Test seam for live-orphan detection and steering transport. */
-let orphanPaneOps: {
-  find: (sessionPath: string) => LiveTaggedPaneLookup;
-  send: (surface: string, text: string) => void;
-} = { find: findLiveTaggedPane, send: submitText };
+let orphanPaneOps = local.orphanPaneOps;
 
 type RegistryEntry = NonNullable<ReturnType<typeof resolveNameInRegistry>>;
 
@@ -2176,10 +2035,10 @@ async function guardLiveOrphan(
   if (!sessionPath) return null;
 
   // A child of this process is handled by the in-memory steering paths.
-  const key = canonicalSessionPath(sessionPath);
+  const key = local.canonicalSessionPath(sessionPath);
   for (const running of runningSubagents.values()) {
-    if (running.sessionFile && canonicalSessionPath(running.sessionFile) === key) return null;
-    if (running.agyStateFile && canonicalSessionPath(running.agyStateFile) === key) return null;
+    if (running.sessionFile && local.canonicalSessionPath(running.sessionFile) === key) return null;
+    if (running.agyStateFile && local.canonicalSessionPath(running.agyStateFile) === key) return null;
   }
 
   const lookup = orphanPaneOps.find(sessionPath);
@@ -2201,7 +2060,7 @@ async function guardLiveOrphan(
     };
   }
 
-  const flattened = (rawMessage ?? "").replace(/\s*\n\s*/g, " ").trim();
+  const flattened = local.flattenMessage(rawMessage ?? "");
   if (!flattened) {
     const err = `Subagent "${name}" is still running in tmux pane ${lookup.surface}; \`message\` is required to steer it.`;
     return { content: [{ type: "text", text: err }], details: { error: err, name, surface: lookup.surface } };
@@ -2316,7 +2175,7 @@ export const __test__ = {
   resolveRunningByName,
   uniqueRunningName,
   claimRuntimeName,
-  canonicalSessionPath,
+  canonicalSessionPath: local.canonicalSessionPath,
   claimResumeSession,
   reservedNames,
   reservedResumeSessions,
@@ -2350,7 +2209,7 @@ export const __test__ = {
     launchCap = cap;
   },
   setOrphanPaneOpsForTest(ops: typeof orphanPaneOps | null) {
-    orphanPaneOps = ops ?? { find: findLiveTaggedPane, send: submitText };
+    orphanPaneOps = ops ?? local.orphanPaneOps;
   },
   setLatestCtxForTest(ctx: ExtensionContext | null) {
     latestCtx = ctx;
@@ -2456,7 +2315,7 @@ async function launchSubagent(
     const surfacePreCreated = !!options?.surface;
     const surface = options?.surface ?? createSurfaceOfKind(surfaceKind, params.name);
     if (!surfacePreCreated) {
-      await new Promise<void>((done) => setTimeout(done, getShellReadyDelayMs()));
+      await waitForShell();
     }
     const doneFile = prepareSubagentDoneFile(artifactDir, id);
     tagChildSurface(surface, stateFile, doneFile);
@@ -2502,21 +2361,14 @@ async function launchSubagent(
     return running;
   }
 
-  const sessionDir = getDefaultSessionDirFor(targetCwdForSession, effectiveAgentDir);
-
-  // Generate a deterministic session file path for this subagent.
-  // This eliminates race conditions when multiple agents launch simultaneously —
-  // each agent knows exactly which file is theirs.
-  const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23) + "Z";
-  const uuid = randomUUID();
-  const subagentSessionFile = join(sessionDir, `${timestamp}_${uuid}.jsonl`);
+  const subagentSessionFile = newSessionPath(targetCwdForSession, effectiveAgentDir);
 
   // Use pre-created surface (parallel mode) or create a new one.
   // For new surfaces, pause briefly so the shell is ready before sending the command.
   const surfacePreCreated = !!options?.surface;
   const surface = options?.surface ?? createSurfaceOfKind(surfaceKind, params.name);
   if (!surfacePreCreated) {
-    await new Promise<void>((resolve) => setTimeout(resolve, getShellReadyDelayMs()));
+    await waitForShell();
   }
 
   if (launchBehavior.seededSessionMode) {
@@ -2528,8 +2380,7 @@ async function launchSubagent(
     });
   }
 
-  const activityFile = getSubagentActivityFile(artifactDir, id);
-  mkdirSync(dirname(activityFile), { recursive: true });
+  const activityFile = prepareActivityFile(artifactDir, id);
 
   // The complete launch plan was built and validated before pane creation.
   // Only launch side effects remain below.
@@ -2607,15 +2458,7 @@ async function launchSubagent(
 
   // ── Pi CLI path ──
 
-  // Build pi command
-  const parts: string[] = ["pi"];
-  parts.push("--session", shellEscape(subagentSessionFile));
-
-  // Resolve the config dir the child sees: a target-local .pi/agent/ wins,
-  // else the propagated global dir. Captured once so the launch env and the
-  // resume snapshot agree.
-  const resolvedAgentDir = effectiveAgentDir;
-
+  const parts: string[] = [];
   // Persist and apply the same versioned capability snapshot used by resume.
   if (!loadout) throw new Error(`Pi agent "${agentDefs.name}" has no sandbox snapshot`);
   writeSubagentLoadout(subagentSessionFile, loadout);
@@ -2625,74 +2468,11 @@ async function launchSubagent(
     artifactId: id,
   });
 
-  // Build env prefix: subagent identity + config dir propagation + spawn allowlist
-  const envParts: string[] = [];
-
-  if (resolvedAgentDir) {
-    envParts.push(`PI_CODING_AGENT_DIR=${shellEscape(resolvedAgentDir)}`);
-  }
-  envParts.push(...capabilityEnvironment);
-  envParts.push(`PI_SUBAGENT_NAME=${shellEscape(params.name)}`);
-  if (params.agent) {
-    envParts.push(`PI_SUBAGENT_AGENT=${shellEscape(params.agent)}`);
-  }
-  // The prepared snapshot carries the resolved auto-exit (Pi defaults applied).
-  if (loadout.autoExit) {
-    envParts.push(`PI_SUBAGENT_AUTO_EXIT=1`);
-  }
-  envParts.push(`PI_SUBAGENT_SESSION=${shellEscape(subagentSessionFile)}`);
-  envParts.push(`PI_SUBAGENT_ID=${shellEscape(id)}`);
-  envParts.push(`PI_SUBAGENT_ACTIVITY_FILE=${shellEscape(activityFile)}`);
-  envParts.push(`PI_SUBAGENT_SURFACE=${shellEscape(surface)}`);
-  const envPrefix = envParts.join(" ") + " ";
-
-  // Pass the task to the sub-agent. Profile skills are discoverable through
-  // `--skill` flags in the sandbox and are never invoked at startup.
-  // Only full-context fork mode gets a direct task argument because it already
-  // inherits the parent conversation. Blank-session modes use artifact-backed
-  // handoff so the wrapper instructions arrive as the initial user message.
-  let taskArg: string;
-  if (launchBehavior.taskDelivery === "direct") {
-    taskArg = fullTask;
-  } else {
-    const artifactPath = buildArtifactPath({
-      artifactDir,
-      subdir: "context",
-      name: params.name,
-      fallbackName: "subagent",
-      kind: "task",
-      uniqueId: id,
-    });
-    mkdirSync(dirname(artifactPath), { recursive: true });
-    writeFileSync(artifactPath, fullTask, "utf8");
-    taskArg = `@${artifactPath}`;
-  }
-
-  parts.push(shellEscape(taskArg));
-
-  // Resolve cwd — param overrides agent default, supports absolute and relative paths.
-  // This was already computed above so session placement, PI_CODING_AGENT_DIR, and cd agree.
-  const cdPrefix = effectiveCwd ? `cd ${shellEscape(effectiveCwd)} && ` : "";
-
-  const piCommand = cdPrefix + envPrefix + parts.join(" ");
-  const doneFile = prepareSubagentDoneFile(artifactDir, id);
-  tagChildSurface(surface, subagentSessionFile, doneFile);
-  const command = `${piCommand}${completionSuffix(doneFile)}`;
-  const launchScriptName = `${(params.name || "subagent")
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "") || "subagent"}-${id}.sh`;
-  const launchScriptFile = join(artifactDir, "subagent-scripts", launchScriptName);
-  sendLongCommand(surface, command, {
-    scriptPath: launchScriptFile,
-    scriptPreamble: [
-      `# Subagent launch script for ${params.name}`,
-      `# Generated: ${new Date().toISOString()}`,
-      `# Session: ${subagentSessionFile}`,
-      `# Surface: ${surface}`,
-    ].join("\n"),
+  const { launchScriptFile, doneFile } = sendPiSpawn({
+    id, name: params.name, agent: params.agent, surface, sessionFile: subagentSessionFile,
+    artifactDir, activityFile, sandboxArgs: parts, agentDir: effectiveAgentDir,
+    capabilityEnvironment,
+    autoExit: loadout.autoExit, cwd: effectiveCwd, taskDelivery: launchBehavior.taskDelivery, fullTask,
   });
 
   const running: RunningSubagent = {
@@ -2751,23 +2531,16 @@ function copyClaudeSession(sentinelFile: string): string | null {
 function deliverPendingQuestion(running: RunningSubagent): void {
   reconcilePendingQuestion(running);
 
-  const askFile = questionRequestPath(running.sessionFile);
-  if (!existsSync(askFile)) return;
-  const request = readQuestionRequest(askFile);
-  if (!request) {
-    // Atomic publication means an invalid complete payload cannot become valid
-    // later. Contain it rather than repeatedly surfacing untrusted content.
-    try { unlinkSync(askFile); } catch {}
-    return;
-  }
+  const request = local.readQuestion(running);
+  if (!request) return;
   if (request.name !== running.name || request.agent !== (running.agent ?? "")) {
-    removeMatchingQuestionRequest(askFile, request.id);
+    local.dismissRequest(running, request.id);
     return;
   }
 
   if (running.pendingQuestion) {
     if (running.pendingQuestion.id === request.id) {
-      removeMatchingQuestionRequest(askFile, request.id);
+      local.dismissRequest(running, request.id);
     }
     return;
   }
@@ -2778,7 +2551,7 @@ function deliverPendingQuestion(running: RunningSubagent): void {
     confirmationPending: false,
     sawWaiting: running.activity?.phase === "waiting",
   };
-  removeMatchingQuestionRequest(askFile, request.id);
+  local.dismissRequest(running, request.id);
 
   const name = running.name;
   const sessionId = existsSync(running.sessionFile) ? getSessionId(running.sessionFile) : null;
@@ -2838,20 +2611,13 @@ function cleanupRunningQuestion(running: RunningSubagent): void {
   // The pane may disappear between atomic publication and the watcher's first
   // registration tick. In that case recover the exact ID from the strict
   // request before removing only that request's artifacts.
-  const requestFile = questionRequestPath(running.sessionFile);
-  const request = readQuestionRequest(requestFile);
-  if (!request) return;
-  removeMatchingQuestionRequest(requestFile, request.id);
-  removeMatchingQuestionAcknowledgment(
-    questionAcknowledgmentPath(running.sessionFile),
-    request.id,
-  );
+  local.clearUnreadQuestion(running);
 }
 
 async function watchSubagent(
   running: RunningSubagent,
   signal: AbortSignal,
-  poll: typeof pollForExit = pollForExit,
+  poll?: typeof pollForExit,
   close: (surface: string) => void = closeSurface,
 ): Promise<SubagentResult> {
   const { name, task, surface, startTime, sessionFile } = running;
@@ -2861,16 +2627,10 @@ async function watchSubagent(
   const watchSignal = AbortSignal.any([signal, getModuleAbortSignal()]);
 
   try {
-    const result = await poll(surface, watchSignal, {
-      interval: 1000,
-      sessionFile,
-      sentinelFile: running.sentinelFile,
-      doneFile: running.doneFile,
-      onTick() {
-        observeRunningSubagent(running);
-        deliverPendingQuestion(running);
-      },
-    });
+    const result = await local.pollRun(running, watchSignal, () => {
+      observeRunningSubagent(running);
+      deliverPendingQuestion(running);
+    }, poll);
 
     const elapsed = Math.floor((Date.now() - startTime) / 1000);
 
@@ -3013,28 +2773,13 @@ async function watchSubagent(
     }
 
     // Pi subagent result extraction
-    let summary: string;
-    let providerError: string | null = null;
-    if (existsSync(sessionFile)) {
-      const allEntries = getNewEntries(sessionFile, 0);
-      providerError = findLastAssistantProviderError(allEntries);
-      summary =
-        findLastAssistantMessage(allEntries) ??
-        (result.errorMessage
-          ? `Subagent error: ${result.errorMessage}`
-          : result.exitCode !== 0
-            ? `Sub-agent exited with code ${result.exitCode}`
-            : "Sub-agent exited without output");
-    } else {
-      summary = result.errorMessage
+    const { message, providerError, stats, sessionId: subagentSessionId } = local.readPiOutcome(running);
+    const summary = message ??
+      (result.errorMessage
         ? `Subagent error: ${result.errorMessage}`
         : result.exitCode !== 0
           ? `Sub-agent exited with code ${result.exitCode}`
-          : "Sub-agent exited without output";
-    }
-
-    const stats = existsSync(sessionFile) ? summarizeSessionStats(sessionFile) : null;
-    const subagentSessionId = existsSync(sessionFile) ? getSessionId(sessionFile) : null;
+          : "Sub-agent exited without output");
 
     close(surface);
     cleanupRunningQuestion(running);
@@ -4059,7 +3804,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           let launchScriptFile = "";
           try {
             surface = createSurfaceOfKind(selectSurfaceKind({ purpose: "resume" }), name);
-            await new Promise<void>((done) => setTimeout(done, getShellReadyDelayMs()));
+            await waitForShell();
             const doneFile = prepareSubagentDoneFile(artifactDir, id);
             tagChildSurface(surface, entry.stateFile, doneFile);
             const command = `cd ${shellEscape(state.cwd)} && ${buildAgyCommand({
@@ -4174,7 +3919,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         // Guard: never resume a session that is still running — two processes
         // mutating the same .jsonl corrupts it. Steer it by name instead.
         for (const r of runningSubagents.values()) {
-          if (canonicalSessionPath(r.sessionFile) === canonicalSessionPath(sessionPath)) {
+          if (local.canonicalSessionPath(r.sessionFile) === local.canonicalSessionPath(sessionPath)) {
             const err = `Subagent "${requestedName}" is still running as "${r.name}". Your message will steer it; resending as a steer.`;
             return await handleSubagentSteer({ name: r.name, message: params.message });
           }
@@ -4201,12 +3946,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           return { content: [{ type: "text" as const, text: err }], details: { error: err } };
         }
 
-        const resumedSessionId = entry.sessionId ?? getSessionId(sessionPath) ?? requestedName;
-
-        // Record entry count before resuming so we can extract new messages.
-        // Count lines cheaply (no per-line JSON.parse) so resuming a large
-        // transcript doesn't block the UI.
-        const entryCountBefore = countSessionEntryLines(sessionPath);
+        const { sessionId: resumedSessionId, entryCount } = local.resumeCursor(sessionPath, entry.sessionId, name);
         const launchSlot = reserveLaunchSlot();
         if ("error" in launchSlot) return launchCapResult(launchSlot.error);
         const resumeClaim = claimResumeSession(sessionPath);
@@ -4219,104 +3959,43 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         }
 
         let surface: string | null = null;
-        let activityFile = "";
         let launchScriptFile = "";
         let running: RunningSubagent;
         try {
           surface = createSurfaceOfKind(selectSurfaceKind({ purpose: "resume" }), name);
-          await new Promise<void>((resolve) => setTimeout(resolve, getShellReadyDelayMs()));
+          await waitForShell();
 
-        // Build pi resume command
-        const parts = ["pi", "--session", shellEscape(sessionPath)];
-
-        const sessionId = ctx.sessionManager.getSessionId();
-        const artifactDir = getArtifactDir(ctx.sessionManager.getSessionDir(), sessionId);
-        activityFile = getSubagentActivityFile(artifactDir, id);
-        mkdirSync(dirname(activityFile), { recursive: true });
-
-        // Replay the model, identity, and default-deny tool/extension sandbox.
-        applySandboxToParts(parts, loadout, { artifactDir, name, artifactId: id });
-
-        let resumeMsgFile: string | undefined;
-        if (params.message) {
-          resumeMsgFile = buildArtifactPath({
-            artifactDir,
-            subdir: "subagent-resume",
-            name,
-            fallbackName: "resume",
-            kind: "message",
-            uniqueId: id,
+          const sessionId = ctx.sessionManager.getSessionId();
+          const artifactDir = getArtifactDir(ctx.sessionManager.getSessionDir(), sessionId);
+          const activityFile = prepareActivityFile(artifactDir, id);
+          const parts: string[] = [];
+          applySandboxToParts(parts, loadout, { artifactDir, name, artifactId: id });
+          const launch = sendPiResume({
+            id, name, agent: loadout.agent, surface, sessionFile: sessionPath, artifactDir,
+            activityFile, sandboxArgs: parts, agentDir: loadout.agentDir,
+            capabilityEnvironment: buildResumeCapabilityEnvironment(loadout),
+            autoExit, cwd: loadout.cwd, message,
           });
-          mkdirSync(dirname(resumeMsgFile), { recursive: true });
-          writeFileSync(resumeMsgFile, message, "utf8");
-          parts.push(shellEscape(`@${resumeMsgFile}`));
-        }
+          launchScriptFile = launch.launchScriptFile;
 
-        // Build env prefix from the snapshot only. New-mode capability values
-        // use the same encoding as initial launch; both modes explicitly
-        // override nested-agent inheritance, including deny-all.
-        const resumeEnvParts: string[] = [];
-        resumeEnvParts.push(`PI_CODING_AGENT_DIR=${shellEscape(loadout.agentDir)}`);
-        resumeEnvParts.push(...buildResumeCapabilityEnvironment(loadout));
-        if (loadout.agent) {
-          resumeEnvParts.push(`PI_SUBAGENT_AGENT=${shellEscape(loadout.agent)}`);
-        }
-        resumeEnvParts.push(`PI_SUBAGENT_NAME=${shellEscape(name)}`);
-        resumeEnvParts.push(`PI_SUBAGENT_SESSION=${shellEscape(sessionPath)}`);
-        resumeEnvParts.push(`PI_SUBAGENT_ID=${shellEscape(id)}`);
-        resumeEnvParts.push(`PI_SUBAGENT_ACTIVITY_FILE=${shellEscape(activityFile)}`);
-        if (autoExit) {
-          resumeEnvParts.push(`PI_SUBAGENT_AUTO_EXIT=1`);
-        }
-        const resumeEnvPrefix = resumeEnvParts.join(" ") + " ";
-
-        // Resume in the subagent's original cwd so its tools and edits operate
-        // where they did before.
-        const resumeCdPrefix = loadout.cwd ? `cd ${shellEscape(loadout.cwd)} && ` : "";
-
-        const doneFile = prepareSubagentDoneFile(artifactDir, id);
-        tagChildSurface(surface, sessionPath, doneFile);
-        const command = `${resumeCdPrefix}${resumeEnvPrefix}${parts.join(" ")}${completionSuffix(doneFile)}`;
-        launchScriptFile = join(
-          artifactDir,
-          "subagent-scripts",
-          `${name
-            .toLowerCase()
-            .replace(/[^a-z0-9\s-]/g, "")
-            .replace(/\s+/g, "-")
-            .replace(/-+/g, "-")
-            .replace(/^-|-$/g, "") || "resume"}-resume-${Date.now()}.sh`,
-        );
-        sendLongCommand(surface, command, {
-          scriptPath: launchScriptFile,
-          scriptPreamble: [
-            `# Subagent resume script for ${name}`,
-            `# Generated: ${new Date().toISOString()}`,
-            `# Session: ${sessionPath}`,
-            `# Surface: ${surface}`,
-            ...(resumeMsgFile ? [`# Resume message file: ${resumeMsgFile}`] : []),
-          ].join("\n"),
-        });
-
-        // Register as a running subagent for widget tracking
-        running = {
-          id,
-          name,
-          task: message,
-          ...(loadout.agent ? { agent: loadout.agent } : {}),
-          surface,
-          startTime,
-          sessionFile: sessionPath,
-          launchScriptFile,
-          activityFile,
-          doneFile,
-          interactive,
-          statusState: createStatusState({
-            source: "pi",
-            startTimeMs: startTime,
-          }),
-        };
-        runningSubagents.set(id, running);
+          // Register as a running subagent for widget tracking
+          running = {
+            id,
+            name,
+            task: message,
+            ...(loadout.agent ? { agent: loadout.agent } : {}),
+            surface,
+            startTime,
+            sessionFile: sessionPath,
+            ...launch,
+            activityFile,
+            interactive,
+            statusState: createStatusState({
+              source: "pi",
+              startTimeMs: startTime,
+            }),
+          };
+          runningSubagents.set(id, running);
         } catch (error) {
           if (surface) {
             try {
@@ -4339,8 +4018,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           .then((result) => {
             updateWidget();
 
-            const allEntries = getNewEntries(sessionPath, entryCountBefore);
-            const summary = findLastAssistantMessage(allEntries) ??
+            const summary = local.readResumeMessage(sessionPath, entryCount) ??
               (result.errorMessage
                 ? `Subagent error: ${result.errorMessage}`
                 : result.exitCode !== 0

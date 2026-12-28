@@ -11,6 +11,7 @@ Repository-local planning and execution artifacts.
 <!-- spec-items:active:start -->
 | Item | Kind | Status | Updated |
 | --- | --- | --- | --- |
+| [Observe and steer remote or sandboxed subagents](./active/261227-1548-observe-and-steer-remote-or-sandboxed-subagents/plan.md) | work-item | planned | 2026-12-28 |
 <!-- spec-items:active:end -->
 
 ## Archive

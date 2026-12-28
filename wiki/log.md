@@ -386,3 +386,97 @@ Use this shape for new entries:
 - Wiki pages changed: `wiki/conventions/runtime-safety.md` and `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
 - Verification: compared the launch and replay command builder with both Pi loader versions and the model-free prompt-order tests.
 - Notes: profile selection and snapshot semantics were already covered; no observation or lint-queue additions.
+
+## [2026-12-27] research | RPC child observation and sandbox boundaries
+
+- Trigger: compare existing RPC consumer behavior and sandbox verification.
+- Inputs: pi-interactive-subagents `439843f`, pi-voice-assistant `4fad8ee`, sdlc-research `991a2fe`; source and test paths on the research page.
+- Wiki pages changed: `wiki/research/rpc-child-observation-and-isolation.md`, `wiki/index.md`, `wiki/log.md`.
+- Verification: compared status fields with file reads, pane targeting, bounded ingestion and sandbox tests.
+- Notes: source review only, not a live isolation or network test.
+
+## [2026-12-27] research | Terminal attachment, target discovery and local agent sandboxes
+
+- Trigger: compare persistent remote terminals, project-aware discovery and whole-agent isolation.
+- Inputs: pi-interactive-subagents `439843f`, sdlc-research `991a2fe`, primary project and vendor sources linked on both research pages.
+- Wiki pages changed: `wiki/research/rpc-child-observation-and-isolation.md`, `wiki/research/local-agent-sandboxes.md`, `wiki/index.md`, `wiki/log.md`.
+- Verification: checked profile lookup, Blacksmith profile and deployment evidence, upstream terminal, policy and runtime documentation.
+- Notes: no live SSH, provider or sandbox execution. Runtime defaults are version-sensitive.
+
+## [2026-12-27] research | Gondolin runtime costs and network scope
+
+- Trigger: distinguish a public web sandbox from general networking and verify Linux operation without KVM.
+- Inputs: Gondolin v0.15.0 SDK, quick start, installation, backend and QEMU references, Docker networking docs linked on the page.
+- Wiki pages changed: `wiki/research/local-agent-sandboxes.md`, `wiki/log.md`.
+- Verification: compared upstream backend selection, documented allocations and protocol coverage. No host benchmarks.
+
+## [2026-12-27] research | Browser testing inside a Linux guest
+
+- Trigger: distinguish a headless app test from a web fetch service.
+- Inputs: sdlc-research `991a2fe` browser packaging, harness and recorded results, Playwright, Patchright and Gondolin documentation on the research page.
+- Wiki pages changed: `wiki/research/local-agent-sandboxes.md`, `wiki/index.md`, `wiki/log.md`.
+- Verification: checked packaging and test assertions against recorded Podman results. No browser or VM started.
+
+## [2026-12-27] research | Remote VM ownership
+
+- Trigger: distinguish a remote Pi session from a remote Gondolin VM.
+- Inputs: Gondolin v0.15.0 remote machines, backend and QEMU documentation linked from the research page.
+- Wiki pages changed: `wiki/research/local-agent-sandboxes.md`, `wiki/index.md`, `wiki/log.md`.
+- Verification: checked daemon stdin lifetime and backend requirements. No remote VM started.
+
+## [2026-12-27] research | Workspace inputs, export and retention
+
+- Trigger: compare isolated workspace policies and return paths for uncommitted edits.
+- Inputs: Claude Code, Expo, Docker Sandboxes, Jules, Codex patch helper, Git and Gondolin sources cited on the research page.
+- Wiki pages changed: `wiki/research/local-agent-sandboxes.md`, `wiki/index.md`, `wiki/log.md`.
+- Verification: compared inclusion rules, persistence boundaries, artifact schemas and patch application semantics. Source review only.
+
+## [2026-12-28] research | Host access to guest files
+
+- Trigger: distinguish parent file operations from sharing the source checkout.
+- Inputs: Gondolin v0.15.0 Files and Mounts, cited on the research page.
+- Wiki pages changed: `wiki/research/local-agent-sandboxes.md`, `wiki/log.md`.
+- Verification: checked provider-backed and guest-only access semantics in the documentation. No VM started.
+
+## [2026-12-28] research | Storage lifetimes
+
+- Trigger: distinguish configuration, durable files and live socket paths.
+- Inputs: XDG Base Directory Specification, Wayfinder's path resolution, the Library of Alexandria storage convention, current status and session path resolution.
+- Wiki pages changed: `wiki/research/local-agent-sandboxes.md`, `wiki/index.md`, `wiki/log.md`.
+- Verification: compared the source paths with observed directory names and XDG settings. No storage was moved.
+
+## [2026-12-28] research | Pi provider streaming and SSH transport limits
+
+- Trigger: distinguish a model relay from a Pi session control connection.
+- Inputs: installed Pi 1.10.0 SDK sources and docs, development Pi 1.1.0 registry, OpenSSH manual; references on the research page.
+- Wiki pages changed: `wiki/research/rpc-child-observation-and-isolation.md`, `wiki/index.md`, `wiki/log.md`.
+- Verification: compared provider auth status, streaming and HTTP proxy client behavior. No credential lookup, model call or network experiment.
+
+## [2026-12-28] research | Streaming and tool dispatch
+
+- Trigger: distinguish a partial preview from a completed turn during a disconnect.
+- Inputs: Pi 1.10.0 agent loop and coding-agent session retry sources.
+- Wiki pages changed: `wiki/research/rpc-child-observation-and-isolation.md`, `wiki/log.md`.
+- Verification: inspected installed source only, not a live disconnect test.
+
+## [2026-12-28] research | Explicit Pi loading and existing local failure handling
+
+- Trigger: compare remote prerequisites and recovery against current Pi behavior.
+- Inputs: Pi 1.10.0 CLI and extension docs, extension loader, local registry, watcher, runtime control and tests cited on the research page.
+- Wiki pages changed: `wiki/research/rpc-child-observation-and-isolation.md`, `wiki/index.md`, `wiki/log.md`.
+- Verification: source comparison only, not an SSH installation or recovery test.
+
+## [2026-12-28] research | Prompt and skill lifetimes
+
+- Trigger: distinguish startup prompt snapshots from files used during live runs.
+- Inputs: installed Pi 1.10.0 skill discovery, skill expansion, resource loader and current profile launch and resume code cited on the research page.
+- Wiki pages changed: `wiki/research/rpc-child-observation-and-isolation.md`, `wiki/index.md`, `wiki/log.md`.
+- Verification: checked source and existing test cases only. No skill or prompt transfer performed.
+
+## [2026-12-28] dream | Local Pi launch and continuation boundaries
+
+- Trigger: Gamemaster checkpoint for local parity, slice 01.01.
+- Inputs: `pi-extension/subagents/index.ts`, `local-launch.ts`, `local-control.ts`, `session.ts` and the registered-tool regression in `test/test.ts`.
+- Wiki pages changed: `wiki/map.md`, `wiki/architecture/messaging-and-resume.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
+- Verification: compared the extracted operations with the orchestrator and the same-name continuation fixture before and after extraction.
+- Notes: existing test guidance already covers lifecycle isolation and canonical paths.

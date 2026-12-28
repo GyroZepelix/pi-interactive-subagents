@@ -8080,6 +8080,31 @@ describe("subagent interruption", () => {
     });
   });
 
+  it("cleans up an unread question on pane loss without deleting another answer", async () => {
+    const dir = createTestDir();
+    const sessionFile = join(dir, "child.jsonl");
+    const running = makeRunning({ sessionFile });
+    const otherId = createQuestionId();
+    try {
+      writeQuestionRequest(questionRequestPath(sessionFile), {
+        version: QUESTION_PROTOCOL_VERSION, id: createQuestionId(), name: running.name, agent: "", question: "Go?",
+      });
+      writeQuestionAcknowledgment(questionAcknowledgmentPath(sessionFile), otherId);
+      const closed: string[] = [];
+      const result = await subagentsModule.__test__.watchSubagent(
+        running, new AbortController().signal,
+        async () => ({ reason: "interrupted", exitCode: 1 }),
+        (surface) => closed.push(surface),
+      );
+      assert.equal(result.interrupted, true);
+      assert.deepEqual(closed, []);
+      assert.equal(existsSync(questionRequestPath(sessionFile)), false);
+      assert.equal(readQuestionAcknowledgment(questionAcknowledgmentPath(sessionFile)), otherId);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("accepts only newer same-child input or active activity as a waiting-reply acknowledgment", () => {
     const testApi = (subagentsModule as any).__test__;
     const validInput = { ok: true, activity: activity(11, { latestEvent: "input" }) };
@@ -8708,7 +8733,7 @@ describe("stale session context safety", () => {
   // pi loads a fresh module instance per session (moduleCache: false), so each
   // test uses its own instance and restores the process globals it touches.
   async function withFreshInstance(
-    run: (mod: any, mock: ReturnType<typeof createStaleSafetyApi>) => void,
+    run: (mod: any, mock: ReturnType<typeof createStaleSafetyApi>) => void | Promise<void>,
   ) {
     const prevCount = (globalThis as any)[COUNT_KEY];
     const url = new URL("../pi-extension/subagents/index.ts", import.meta.url);
@@ -8717,7 +8742,7 @@ describe("stale session context safety", () => {
     const mock = createStaleSafetyApi();
     try {
       mod.default(mock.api);
-      run(mod, mock);
+      await run(mod, mock);
     } finally {
       (globalThis as any)[COUNT_KEY] = prevCount;
       const poll = (globalThis as any)[POLL_KEY] as AbortController | undefined;
@@ -8729,8 +8754,10 @@ describe("stale session context safety", () => {
     const handlers = new Map<string, Array<(event: any, ctx: any) => void>>();
     const renderers = new Map<string, any>();
     const sent: Array<any> = [];
+    const registeredTools: Array<any> = [];
     return {
       handlers,
+      registeredTools,
       renderers,
       sent,
       fire(event: string, ctx: any) {
@@ -8740,7 +8767,7 @@ describe("stale session context safety", () => {
         on(event: string, handler: (event: any, ctx: any) => void) {
           handlers.set(event, [...(handlers.get(event) ?? []), handler]);
         },
-        registerTool() {},
+        registerTool(tool: any) { registeredTools.push(tool); },
         registerCommand() {},
         registerShortcut() {},
         registerMessageRenderer(name: string, renderer: any) {
@@ -8807,6 +8834,87 @@ describe("stale session context safety", () => {
     );
     return component.render(80).join("\n");
   }
+
+  it("registers a detached spawn before exit and resumes the same session in a split", async () => {
+    await withFreshInstance(async (mod, mock) => withIsolatedAgentEnv(async ({ projectDir, projectAgentsDir }) => {
+      writeAgentFile(projectAgentsDir, "reader", "name: reader\nbackground: true\nbuiltin-tools: [read]");
+      const ctx = createMockContext(projectDir);
+      const parent = createSessionFile(projectDir, [SESSION_HEADER]);
+      ctx.sessionManager.getSessionFile = () => parent;
+      const artifacts = join(projectDir, "artifacts", ctx.sessionManager.getSessionId());
+      const { registeredTools, sent: sentMessages } = mock;
+      mock.fire("session_start", ctx);
+      const execute = (tool: string, args: object) => registeredTools.find((t) => t.name === tool)
+        .execute("call", args, undefined, undefined, ctx);
+      const { runningSubagents, reservedResumeSessions, reservedNames } = mod.__test__;
+      const calls: string[][] = [];
+      // Hold the real watcher at capture until the test supplies a terminal sentinel.
+      let finish: (screen: string) => void;
+      __tmuxTransportTest__.set({
+        sync(args) {
+          calls.push(args);
+          if (args.includes("new-session")) return "%7";
+          if (args.includes("split-window")) return "%8";
+          if (args.includes("-V")) return "tmux 3.8";
+          return "";
+        },
+        async: () => new Promise<string>((resolve) => { finish = resolve; }),
+      });
+      const complete = async (code: number) => {
+        finish(`__SUBAGENT_DONE_${code}__`);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      };
+      try {
+        await withEnvAsync({ TMUX: "fixture", PI_SUBAGENT_SHELL_READY_DELAY_MS: "0" }, async () => {
+          const { details: spawn } = await execute("subagent", { agent: "reader", task: "inspect" });
+          assert.equal(spawn.status, "started");
+          const { sessionFile, name } = spawn;
+          const sessionId = getSessionId(sessionFile);
+          assert.ok(sessionId);
+          assert.equal(name, "reader");
+          assert.deepEqual(resolveNameInRegistry(artifacts, name), { sessionFile, sessionId });
+          const child = runningSubagents.get(spawn.id)!;
+          assert.equal(child.surface, "pi-subagents:%7");
+          assert.equal(reservedNames.size, 0);
+          assert.equal(sentMessages.length, 0);
+          assert.ok(calls.some((args) => args.includes(realpathSync(sessionFile)) && args.includes(child.doneFile!)));
+          assert.ok(readFileSync(spawn.launchScriptFile, "utf8").includes(`--session ${shellEscape(sessionFile)}`));
+          fs.appendFileSync(sessionFile, `${JSON.stringify(ASSISTANT_MSG)}\n`);
+          await complete(0);
+          assert.equal(runningSubagents.size, 0);
+          assert.equal(sentMessages.length, 1);
+          assert.match(sentMessages[0].message.content, /Here is my plan/);
+          assert.deepEqual(sentMessages[0].options, { triggerTurn: true, deliverAs: "steer" });
+
+          writeAgentFile(projectAgentsDir, "reader", "name: reader\nbuiltin-tools: [bash]");
+          const { details: resume } = await execute("subagent_message", { name, message: "continue" });
+          assert.equal(resume.status, "started");
+          assert.equal(resume.sessionFile, sessionFile);
+          assert.equal(resume.sessionId, sessionId);
+          const next = runningSubagents.get(resume.id)!;
+          assert.equal(next.surface, "%8");
+          assert.notEqual(next.doneFile, child.doneFile);
+          assert.equal(reservedResumeSessions.size, 0);
+          const script = readFileSync(resume.launchScriptFile, "utf8");
+          assert.ok(script.includes(`--session ${shellEscape(sessionFile)}`));
+          assert.ok(script.includes(`PI_SUBAGENT_BUILTIN_TOOLS=${shellEscape("read")}`));
+          assert.ok(script.includes("--no-extensions --no-builtin-tools"));
+          await complete(7);
+          assert.equal(runningSubagents.size, 0);
+          assert.equal(sentMessages.length, 2);
+          assert.equal(sentMessages[1].message.details.exitCode, 7);
+          assert.match(sentMessages[1].message.content, /Resumed session exited with code 7/);
+          assert.doesNotMatch(sentMessages[1].message.content, /Here is my plan/);
+          assert.deepEqual(calls.filter((args) => args.includes("kill-pane")), [
+            ["-L", "pi-subagents", "kill-pane", "-t", "%7"], ["kill-pane", "-t", "%8"],
+          ]);
+        });
+      } finally {
+        mock.fire("session_shutdown", ctx);
+        __tmuxTransportTest__.set(null);
+      }
+    }));
+  });
 
   it("renders subagent_result with the captured registry after ctx goes stale", async () => {
     await withFreshInstance((_mod, mock) => {
