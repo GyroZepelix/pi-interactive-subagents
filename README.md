@@ -378,6 +378,7 @@ npm test
 node --test --test-concurrency=1 test/integration/mcp-capability.test.ts
 node --test test/integration/pi-control.test.ts
 node --test test/integration/human-control.test.ts  # tmux, Python 3 PTY, offline Pi CLI
+node --test test/ssh-bootstrap.test.ts  # simulated transport, Python 3, no SSH access
 npm pack --dry-run --json
 git diff --check
 ```
@@ -396,6 +397,15 @@ The lifecycle suite invokes configured models and may consume time and money. Ru
 ```bash
 node --test --test-concurrency=1 test/integration/subagent-lifecycle.test.ts
 ```
+
+The [internal bootstrap](docs/agent-definitions.md#ssh-bootstrap-boundary-internal-only)
+proof is separate from the test glob. Only with explicit approval, configure
+`a6-fixture` as a disposable Linux SSH account with a fresh home, default
+cache, no bridge, no PowerShell and no credentials for inference. Run
+`APPROVED_A6_SSH=a6-fixture node test/integration/ssh-bootstrap.ts` in a
+clean environment. It writes and reclaims test cache versions and loads
+explicit controls in offline Pi RPC. Dispose of the fixture afterward. Never
+point this test at an existing work account.
 
 ## Upstream tracking
 

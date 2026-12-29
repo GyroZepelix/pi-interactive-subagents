@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { authorizedCatalog, childProjectTrusted, fingerprint, type ActiveSource, type Authority, type Caller } from "./authority.ts";
 import { portablePolicy, portableSkills } from "./portable.ts";
+import { stageSshAssets } from "./ssh-bootstrap.ts";
 import { isDeepStrictEqual } from "node:util";
 import { getAgentDir, keyHint } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
@@ -1421,6 +1422,12 @@ type PortableRequest = Omit<Static<typeof SubagentParams>, "host" | "workspace">
 export async function resolvePortableLaunch(
   ctx: ActiveSource, params: PortableRequest, caller = currentCaller(), savedDefault?: string | null,
 ) {
+  return (await portableMaterial(ctx, params, caller, savedDefault)).launch;
+}
+
+async function portableMaterial(
+  ctx: ActiveSource, params: PortableRequest, caller: Caller, savedDefault?: string | null, content?: Map<string, Buffer>,
+) {
   if ("workspace" in params || !params.host) throw new Error("Unsupported or missing destination");
   const discovery = await authorizedCatalog(ctx, caller, params.profileFrom, params.host);
   const role = discovery.agents.find(agent => agent.name === params.agent);
@@ -1436,10 +1443,10 @@ export async function resolvePortableLaunch(
   const defaultAppend = mode === "append" && !agent.disableDefaultAppendSystem
     ? savedDefault === undefined ? portableAppend(cwd, agentDir, trusted) : savedDefault
     : null;
-  const skills = await portableSkills(agent, discovery.target, agentDir);
+  const skills = await portableSkills(agent, discovery.target, agentDir, content);
   const name = params.name?.trim() ?? agent.name;
   if (!name || /[\x00-\x1f\x7f]/.test(name)) throw new Error("Invalid portable runtime name");
-  return {
+  const launch = {
     version: 1, host: params.host, kind: discovery.target.type, ...policy,
     agent: agent.name, name, model, thinking: agent.thinking ?? null,
     autoExit: agent.autoExit, interactive: resolveEffectiveInteractive(params, agent),
@@ -1450,6 +1457,20 @@ export async function resolvePortableLaunch(
     builtinTools: agent.builtinTools, spawnable: agent.subagentAgents, skills,
     authority: fingerprint({ target: discovery.target, lineage: discovery.lineage(agent.name), defaultAppend }),
   };
+  return { launch, target: discovery.target };
+}
+
+/** Internal preparation only. Neither the tool nor the RPC surface starts SSH yet. */
+export async function prepareSshAssets(
+  ctx: ActiveSource, params: PortableRequest, saved?: Awaited<ReturnType<typeof resolvePortableLaunch>>, signal?: AbortSignal,
+) {
+  const content = new Map<string, Buffer>();
+  const { launch, target } = await portableMaterial(ctx, params, currentCaller(), saved?.prompt.defaultAppend, content);
+  if (target.type !== "ssh" || (saved && !isDeepStrictEqual(launch, saved))) {
+    throw new Error("Not SSH or portable role, destination or grants changed");
+  }
+  const assets = await stageSshAssets(target.connection, launch.skills, launch.builtinTools, content, signal);
+  return { launch, assets };
 }
 
 export async function revalidatePortableLaunch(

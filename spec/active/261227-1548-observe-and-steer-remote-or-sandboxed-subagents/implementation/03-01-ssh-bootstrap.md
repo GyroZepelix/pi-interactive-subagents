@@ -58,7 +58,64 @@ Focused Current review. Reviewers apply the credible-harm blocker standard witho
 
 ## Attempt log
 
-No attempts recorded.
+### 2026-12-29 11:36 UTC - A6 passed
+
+- Verified T02 and started T03 at
+  `e5d5838f46402bd5a598ba3cac6b3ee0a60b51c4`. Preserved unrelated
+  `spec/backlog.md`. Updated the segment checkpoint in the index.
+- Changed `pi-extension/subagents/{index,portable,pi-control-binding,session}.ts`;
+  added `session-header.ts`, `ssh-bootstrap.ts`, `ssh-loader.mjs` and
+  `ssh-cache.mjs` there. Added `test/ssh-bootstrap.test.ts`,
+  `test/integration/ssh-bootstrap.ts` and its fixtures
+  `fixtures/{ssh-check.mjs,ssh-material.ts}`. Updated `README.md` and
+  `docs/agent-definitions.md`. No public launch, install or settings change.
+- Internal preparation resolves authorization before capture and rechecks
+  saved material. Sends only explicit runtime and selected skill bytes
+  requested by digest. Private XDG cache uses verified manifests, atomic
+  rename, serialized publication and shared directory locks. Target users
+  must acquire both locks before releasing staging pins and keep them
+  through reconnect. Task, role and captured append text stay on the parent.
+- Clean disposable HOME, TMPDIR, TMUX_TMPDIR, XDG_RUNTIME_DIR, UTF-8,
+  working-tree modules and Pi CLI, no inherited child restrictions.
+  macOS arm64, Node 26.15.1, Pi 1.1.0.
+  - `node --test test/ssh-bootstrap.test.ts` 3/3 including missing and
+    incompatible tools, changed grants, concurrent misses, canceled and
+    damaged transfers, unsafe cache and unrequested reads.
+  - `npm test` 354/354; `node --test test/integration/pi-control.test.ts`
+    4/4; `node --test test/integration/human-control.test.ts` 2/2;
+    `node --test --test-concurrency=1 test/integration/mcp-capability.test.ts` 4/4.
+  - `node --test test/integration/tmux-surface.test.ts` disposable Python
+    PTY attached 17/17 and under `env -u TMUX -u TMUX_PANE` detached 5/5.
+    Both initial runs hit the zsh first-run prompt in the fresh HOME;
+    corrected the fixture with `SHELL=/bin/bash`.
+  - `npm pack --dry-run --json` 35 allowed files including new helpers.
+    Changed modules passed `node --check`; docs fences and new anchor,
+    `git diff --check` and spec item validation passed.
+- Separate approval phases covered local Docker discovery, setup,
+  stdio SSH, corrected probe and exact cleanup. Disposable Linux arm64
+  container from cached Node 24.23.0 bookworm-slim, apt openssh-server
+  and tmux 3.3a, locked Pi 1.1.0 via manifest-only npm ci without scripts,
+  no installed bridge. Unprivileged node account with temporary fixture
+  key and pinned host key, no mounts, ports or networks during tests.
+  - `APPROVED_A6_SSH=a6-fixture node test/integration/ssh-bootstrap.ts`
+    refused missing pwsh and simultaneous cold launches transferred 15/0
+    files. Probe failed because Pi RPC diverts extension stdout to stderr;
+    reproduced on the local offline CLI. Corrected the probe, not production.
+  - Repeated with `A6_WARM_RETRY=1` on the same cache: 0/0 transfers;
+    offline Pi RPC activated only read and ask_question and both skills.
+    One changed skill file transferred. Two runtime versions overlapped.
+    Independent target pins kept lazy and sibling reads working after both
+    staging clients left. Next connection after release retained only the
+    current pair. No synthetic secret in staged files, Pi output or diagnostics.
+    Two runs, 12 SSH calls. Verified removal of this container by exact ID
+    and of both private temporary trees, including keys and review diff.
+- Independent Focused 03.01 PASS, no findings, zero retries. Reviewed
+  complete scoped HEAD diff including untracked files via --no-index,
+  direct dependency graph, grants, publication, retention and test evidence.
+  Reused checks; verified diff byte-for-byte before progress edits.
+- No blockers or backlog candidates. Other Pi versions and distributions
+  unverified. No model inference, Wolfram, lifecycle or reconnect test.
+  Stop for a user-controlled checkpoint before a fresh 03.02 invocation.
 
 ## Completion and handoff
 

@@ -552,3 +552,84 @@ Pi resume preflights stored paths. `authorizeReplay` re-resolves v4 roles and th
 - **Session evidence or selection reason:** Changing the parent grant blocked replay in the nested test.
 - **Expected future benefit:** Preserve legacy replay while enforcing revocation.
 - **Why this tier:** Resume procedure.
+
+## Gamemaster checkpoint: 261227-1548-observe-and-steer-remote-or-sandboxed-subagents/03.01
+
+Date: 2026-12-29
+Dream log: [2026-12-29-1239-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md](../2026-12-29-1239-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md)
+Outcome: retained learning
+
+### Transfer authority
+
+- **Exact written text:**
+
+```markdown
+- **Serve SSH cache misses from the authorized snapshot.** `prepareSshAssets` rechecks the caller, destination and saved material. `stageSshAssets` answers digest requests from captured skill bytes and a fixed runtime file list, never target-supplied local paths. Keep tasks, roles and append text out of both trees (`pi-extension/subagents/{index,portable,ssh-bootstrap}.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/data-ownership.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/agent-profiles.md:58` "Inventory named skill roots and only declared `support` siblings" - Selection does not govern how misses are served.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** The fixture rejected grant drift and a request for an unapproved path.
+- **Expected future benefit:** Prevent target-directed local reads.
+- **Why this tier:** Internal SSH preparation boundary.
+
+### Cache lock handoff
+
+- **Exact written text:**
+
+```markdown
+- **Hand off both cache locks before releasing staging.** The target consumer needs shared `flock` locks on the runtime and skill directories through its last lazy read, including while disconnected. Later preparations can reclaim a verified obsolete tree once an exclusive lock succeeds (`pi-extension/subagents/ssh-cache.mjs`, `test/integration/fixtures/ssh-check.mjs`).
+```
+
+- **Destination and classification:** `wiki/architecture/data-ownership.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** none found - Existing ownership and runtime pages cover session claims, not reusable directory locks.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** An independent consumer read old files after both staging clients exited; release allowed reclamation.
+- **Expected future benefit:** Preserve lazy reads across updates.
+- **Why this tier:** Linux cache lifetime contract.
+
+### Bootstrap verification
+
+- **Exact written text:**
+
+```markdown
+| `node --test test/ssh-bootstrap.test.ts` vs. `APPROVED_A6_SSH=a6-fixture node test/integration/ssh-bootstrap.ts` | The first simulates transport with Python 3; only the second tests real SSH and offline Pi control loading. | The second writes and reclaims cache versions. Require explicit approval and a disposable Linux account with fresh HOME, default cache, no bridge, PowerShell or inference credentials (`README.md`). |
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/development.md:21` "working-tree Pi TUI and RPC clients" - Local tests do not exercise SSH.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** The standalone simulation and approved clean target exercised distinct boundaries.
+- **Expected future benefit:** Avoid accidental writes to work accounts and false remote coverage.
+- **Why this tier:** Specific to the two bootstrap fixtures.
+
+### RPC probe streams
+
+- **Exact written text:**
+
+```markdown
+- **Separate Pi RPC probe output by stream.** In Pi 1.1.0, extension writes to `process.stdout` appear on stderr. Read the probe's active-tool event there and parse `get_commands` replies from stdout (`test/integration/fixtures/ssh-check.mjs`).
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/development.md:21` "Offline synthetic progress" - No stream selection for probe events.
+- **Admission basis:** `observed failure prevention`
+- **Session evidence or selection reason:** The stdout assertion failed; local reproduction and the corrected Linux check confirmed stderr routing.
+- **Expected future benefit:** Distinguish a missing event from failed activation.
+- **Why this tier:** Specific to Pi RPC fixtures.
+
+### Clean tmux shell
+
+- **Exact written text:**
+
+```markdown
+- **Set `SHELL=/bin/bash` for macOS tmux tests with a fresh HOME.** The zsh first-run prompt consumed the first character of the detached recorder command, causing a timeout before `READY` (`test/integration/tmux-surface.test.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Convention` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/development.md:39` "Keep a UTF-8 locale in isolated tmux tests." - A locale does not suppress interactive shell setup.
+- **Admission basis:** `observed failure prevention`
+- **Session evidence or selection reason:** Both fresh-home runs timed out before the explicit shell reruns passed.
+- **Expected future benefit:** Keep detached pane commands intact.
+- **Why this tier:** Applies across isolated macOS tmux tests.

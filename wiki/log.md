@@ -535,3 +535,11 @@ Use this shape for new entries:
 - Disposition: SUPERSEDE `wiki/conventions/runtime-safety.md` "Pi resume never re-reads profiles" - Scoped replay must compare the saved role with current discovery.
 - Verification: traced catalog and replay checks against working-tree source and the offline alternate RPC and nested registration fixtures.
 - Notes: preflight is not remote execution. No new observation, routing or ingest checkpoint.
+
+## [2026-12-29] dream | SSH bootstrap ownership and offline checks
+
+- Trigger: Gamemaster checkpoint for internal SSH bootstrap, slice 03.01.
+- Inputs: `pi-extension/subagents/{index,portable,ssh-bootstrap}.ts`, `ssh-cache.mjs`, `docs/agent-definitions.md`, `test/ssh-bootstrap.test.ts`, `test/integration/ssh-bootstrap.ts`, its probe and the completed slice evidence.
+- Wiki pages changed: `wiki/architecture/data-ownership.md`, `wiki/conventions/development.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
+- Verification: compared the transfer and lock rules with the controlled Linux proof and checked both corrected fixture failures against passing reruns.
+- Notes: the proof covers staging, not a remote launch or connection recovery. No observation or ingest checkpoint change.

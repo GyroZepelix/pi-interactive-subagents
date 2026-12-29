@@ -57,7 +57,7 @@ relative XDG settings are ignored), separate from legacy status config:
 ```
 
 Only configured aliases resolve. No SSH discovery, transfer, installation
-or host integration occurs. Portable preflight accepts standalone and
+or host integration occurs through these tools. Portable preflight accepts standalone and
 lineage-only flat Pi roles, not fork. It rejects unmapped mandatory capabilities
 (including extensions, required MCP and codemode), and reports omitted
 optional MCP. It captures the launching source's default append text before
@@ -72,6 +72,32 @@ required sibling support directories per skill in `support`; prose is not
 a grant. Missing declared dependencies, internal links, hidden files,
 credential filenames and nested skills are refused. Only approve dedicated
 skill trees containing no sensitive material. A skill grants no tools.
+
+### SSH bootstrap boundary (internal only)
+
+Preparation rechecks the caller, role, target and saved grants before using
+`connection` as an OpenSSH alias. It needs a trusted, noninteractive Linux
+account with an already verified host key, a quiet login shell, Node 22.19+
+(on the Pi-supported baseline), Pi 1.x, tmux 3.3+ and util-linux `flock` on
+`PATH`. Built-in `bash`, `powershell`, `grep` and `find` require `bash`,
+`pwsh`, `rg` and `fd` respectively. No tools are installed. SSH uses batch
+mode without agent, X11 or port forwarding. No new network service is needed.
+
+The private target cache is
+`$XDG_CACHE_HOME/dgjalic/pi-interactive-subagents/ssh-v1` (default base
+`~/.cache`). Use a private, canonical filesystem with Linux directory locks.
+Only the loader and metadata are needed on a hit. Misses request file bytes
+by digest from the approved snapshot, not by opening target-specified paths
+on the parent. Runtime and selected skill trees publish independently by
+atomic rename. Explicit control and skill arguments disable ambient discovery.
+Task, role, append text and credentials are not cache inputs. Inspect damaged
+or redirected cache trees before recovery; validation fails closed.
+
+The staging handle holds shared locks until release. A target consumer must
+take both shared directory locks before release and keep them throughout its
+lifetime, including reconnects. A later successful preparation reclaims only
+verified obsolete trees whose exclusive locks can be acquired. This does not
+start a remote session or implement reconnect.
 
 ## Subagent capability registries
 

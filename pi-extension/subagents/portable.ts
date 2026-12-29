@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, posix } from "node:path";
 import { enabledGlobalSkills, type AgentDefinition } from "./agents.ts";
 import { isAlias, type Destination } from "./destinations.ts";
 
-interface Asset {
+export interface Asset {
   path: string;
   executable: boolean;
   sha256: string;
@@ -12,7 +12,7 @@ interface Asset {
 
 // A manifest, not an archive. Only named skill roots and their operator-approved
 // siblings can contribute files. Never follow links encountered during the walk.
-function inventory(root: string, prefix: string, support: boolean): Asset[] {
+function inventory(root: string, prefix: string, support: boolean, content?: Map<string, Buffer>): Asset[] {
   if (realpathSync(root) !== root || !lstatSync(root).isDirectory()) throw new Error("Unsafe skill root");
   const files: Asset[] = [];
   function visit(path: string, relative: string) {
@@ -28,14 +28,25 @@ function inventory(root: string, prefix: string, support: boolean): Asset[] {
     if (!stat.isFile() || stat.nlink !== 1 || (name === "SKILL.md" && (support || dirname(path) !== root))) {
       throw new Error("Unsafe skill dependency or link");
     }
-    files.push({ path: relative, executable: !!(stat.mode & 0o111), sha256: createHash("sha256").update(readFileSync(path)).digest("hex") });
+    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const opened = fstatSync(fd);
+      if (opened.dev !== stat.dev || opened.ino !== stat.ino || opened.nlink !== 1 || realpathSync(path) !== path) {
+        throw new Error("Changed skill dependency");
+      }
+      // Never reopen a source path in response to a remote cache miss.
+      const bytes = readFileSync(fd);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      content?.set(sha256, bytes);
+      files.push({ path: relative, executable: !!(opened.mode & 0o111), sha256 });
+    } finally { closeSync(fd); }
   }
   visit(root, prefix);
   if (!files.length) throw new Error("Empty skill dependency");
   return files;
 }
 
-export async function portableSkills(role: AgentDefinition, target: Destination, agentDir: string) {
+export async function portableSkills(role: AgentDefinition, target: Destination, agentDir: string, content?: Map<string, Buffer>) {
   const selected = new Map<string, string>();
   if (role.skills.length !== role.skillPaths.length) throw new Error("Ambiguous explicit skills");
   role.skills.forEach((name, i) => selected.set(name, role.skillPaths[i]));
@@ -67,7 +78,7 @@ export async function portableSkills(role: AgentDefinition, target: Destination,
         continue;
       }
       roots.set(key, dir);
-      files.push(...inventory(dir, key, key !== name));
+      files.push(...inventory(dir, key, key !== name, content));
     }
   }
   return { names: [...selected.keys()], files };

@@ -4,7 +4,7 @@ Plan: `../plan.md`
 Mode: sliced
 Assurance: high - remote inference uses provider authority, guest isolation protects personal files and credentials, and autonomous deletion can lose unexported work.
 Review tier: high - scoped checks and focused review per slice; separate Standards and Spec reviews at each segment boundary, expanded to whole-plan scope at the final gate.
-Current: `03.01`
+Current: `03.02`
 Expected implementation sessions: 12
 Implementation starting checkpoint: `439843f47b6671059ca971a16a015a0707558964`
 
@@ -111,11 +111,11 @@ Boundary 02.03 -> 03.01: Prove trust and effective permission checks before tran
 ### T03: Deliver SSH execution and inference
 
 Depends on: T02
-Segment starting checkpoint: unrecorded
+Segment starting checkpoint: `e5d5838f46402bd5a598ba3cac6b3ee0a60b51c4`
 Segment acceptance: The same controls work on a configured SSH target without manual bridge installation. Correct provider selection, expiry and explicit resume are verified.
 Segment gate: Prove direct and relayed execution, cache safety, reconnect and loss cases on a controlled target. A simulated SSH success alone does not close this segment. Focused slice review plus separate Standards and Spec segment reviews.
 
-- [ ] 03.01: Bootstrap SSH helpers and versioned skill assets (packet: `./03-01-ssh-bootstrap.md`)
+- [x] 03.01: Bootstrap SSH helpers and versioned skill assets (packet: `./03-01-ssh-bootstrap.md`)
 
 Boundary 03.01 -> 03.02: Concurrent launches and cache updates must not invalidate files a live child still needs.
 

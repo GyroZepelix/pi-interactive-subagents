@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isQuestionId as isUuid } from "./question-protocol.ts";
-import { getSessionId } from "./session.ts";
+import { getSessionId } from "./session-header.ts";
 
 export const CONTROL_RUNTIME_ENV = "PI_SUBAGENT_CONTROL_RUNTIME";
 export interface PiBinding {
