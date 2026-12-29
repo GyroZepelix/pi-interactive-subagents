@@ -480,3 +480,11 @@ Use this shape for new entries:
 - Wiki pages changed: `wiki/map.md`, `wiki/architecture/messaging-and-resume.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
 - Verification: compared the extracted operations with the orchestrator and the same-name continuation fixture before and after extraction.
 - Notes: existing test guidance already covers lifecycle isolation and canonical paths.
+
+## [2026-12-29] dream | Isolated tmux and guest verification
+
+- Trigger: Gamemaster checkpoint for the local Gondolin proof, slice 01.02.
+- Inputs: `pi-extension/subagents/tmux.ts`, `test/integration/tmux-surface.test.ts`, the locale comparison, `package.json` and `test/integration/gondolin/`.
+- Wiki pages changed: `wiki/conventions/development.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
+- Verification: compared the pane parser with captured separators and the manual setup with the test glob and completed proof.
+- Notes: the fixture is not production routing. No observation or index changes.

@@ -292,7 +292,7 @@ are authoritative if earlier exploratory notes describe another approach.
 Execute the serial order in [the implementation index](./implementation/index.md).
 Each task is a segment. Its packets describe the work for individual sessions.
 
-- [ ] T01: Establish local parity and runtime feasibility
+- [x] T01: Establish local parity and runtime feasibility
   - Depends on: none. Pin behavior and extract local control; then exercise the intended guest in disposable fixtures.
   - Expected areas: Local orchestrator, tmux, question, status and guest proof fixtures.
   - Acceptance: Existing local behavior is pinned and unchanged after extraction. An isolated Apple Silicon proof demonstrates the required guest and browser boundary.

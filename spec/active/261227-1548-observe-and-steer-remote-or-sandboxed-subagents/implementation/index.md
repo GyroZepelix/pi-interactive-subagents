@@ -4,7 +4,7 @@ Plan: `../plan.md`
 Mode: sliced
 Assurance: high - remote inference uses provider authority, guest isolation protects personal files and credentials, and autonomous deletion can lose unexported work.
 Review tier: high - scoped checks and focused review per slice; separate Standards and Spec reviews at each segment boundary, expanded to whole-plan scope at the final gate.
-Current: `01.02`
+Current: `02.01`
 Expected implementation sessions: 12
 Implementation starting checkpoint: `439843f47b6671059ca971a16a015a0707558964`
 
@@ -85,7 +85,7 @@ Segment gate: Pass the parity gate before the proof and the real local proof bef
 
 Boundary 01.01 -> 01.02: A failing baseline must be distinguishable from a new runtime failure.
 
-- [ ] 01.02: Prove the local Gondolin boundary (packet: `./01-02-gondolin-proof.md`)
+- [x] 01.02: Prove the local Gondolin boundary (packet: `./01-02-gondolin-proof.md`)
 
 Boundary 01.02 -> 02.01: No production routing should depend on an unproven guest. Stop if the selected runtime cannot enforce the boundary.
 
