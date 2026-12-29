@@ -7,7 +7,7 @@ The package is an in-process Pi extension that supervises child Pi, optional Cla
 ## Sections
 
 - [Spawn and completion flow](./architecture/spawn-and-completion.md): profile discovery, pre-pane validation, surface selection, Pi/AGY/model-chain launch, watcher polling, and completion signals.
-- [Messaging and resume](./architecture/messaging-and-resume.md): live tmux message transport, `ask_question` envelopes, `subagent-registry.json` resume, and model-chain ownership handoff.
+- [Messaging and resume](./architecture/messaging-and-resume.md): regular Pi socket control, legacy terminal input, `ask_question` correlation, `subagent-registry.json` resume, and model-chain ownership handoff.
 - [Data ownership](./architecture/data-ownership.md): authoritative Pi session JSONL files, loadout/AGY/chain/activity sidecars, and `config.json` limits.
 - [Architecture invariants](./architecture/invariants.md): nesting allowlists, name collision handling, resume revalidation, watchdog thresholds, and tmux socket/pane-loss invariants.
 - [Integrations and tradeoffs](./architecture/integrations-and-tradeoffs.md): Pi baseline, Claude Stop-hook trust, AGY permission-policy diagnostics, the `ctx.mode === "rpc"` contract, and history limits.

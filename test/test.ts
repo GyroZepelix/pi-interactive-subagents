@@ -8875,6 +8875,8 @@ describe("stale session context safety", () => {
           assert.deepEqual(resolveNameInRegistry(artifacts, name), { sessionFile, sessionId });
           const child = runningSubagents.get(spawn.id)!;
           assert.equal(child.surface, "pi-subagents:%7");
+          assert.equal(child.control?.run, child.id);
+          assert.match(readFileSync(spawn.launchScriptFile, "utf8"), /PI_SUBAGENT_CONTROL_RUNTIME=/);
           assert.equal(reservedNames.size, 0);
           assert.equal(sentMessages.length, 0);
           assert.ok(calls.some((args) => args.includes(realpathSync(sessionFile)) && args.includes(child.doneFile!)));
@@ -8893,9 +8895,12 @@ describe("stale session context safety", () => {
           assert.equal(resume.sessionId, sessionId);
           const next = runningSubagents.get(resume.id)!;
           assert.equal(next.surface, "%8");
+          assert.equal(next.control?.run, next.id);
+          assert.notEqual(next.control?.run, child.control?.run);
           assert.notEqual(next.doneFile, child.doneFile);
           assert.equal(reservedResumeSessions.size, 0);
           const script = readFileSync(resume.launchScriptFile, "utf8");
+          assert.match(script, /PI_SUBAGENT_CONTROL_RUNTIME=/);
           assert.ok(script.includes(`--session ${shellEscape(sessionFile)}`));
           assert.ok(script.includes(`PI_SUBAGENT_BUILTIN_TOOLS=${shellEscape("read")}`));
           assert.ok(script.includes("--no-extensions --no-builtin-tools"));
@@ -9488,6 +9493,19 @@ describe("headless detached tmux surface", () => {
       assert.equal(detached.calls.some((args) => args[0] === "list-panes"), false, "no attached query without $TMUX");
     });
 
+    it("distinguishes legacy done tags from socket runs without inferring legacy from absence", () => {
+      const id = createQuestionId();
+      const session = "/tmp/headless-child.jsonl";
+      const find = (tag: string) => lookup(undefined, {
+        version: "tmux 3.8", private: row("%2", session, tag),
+      }).result;
+      const base = { status: "found", surface: "pi-subagents:%2" };
+      assert.deepEqual(find(`/tmp/subagent-done/${id}.code`), { ...base, legacy: true });
+      assert.deepEqual(find(`/tmp/subagent-done/${id}.socket.code`), { ...base, controlRun: id });
+      assert.deepEqual(find("/tmp/subagent-done/bad.code"), base);
+      assert.deepEqual(find(""), base);
+    });
+
     it("treats completed or dead tagged panes as absent", () => {
       const dir = createTestDir();
       try {
@@ -9680,7 +9698,7 @@ describe("orphan steering guard", () => {
     return sessionPath;
   }
 
-  it("steers a live tagged pane from an earlier parent instead of resuming", async () => {
+  it("steers a verified legacy pane from an earlier parent instead of resuming", async () => {
     const d = createTestDir();
     const sent: Array<[string, string]> = [];
     const looked: string[] = [];
@@ -9692,7 +9710,7 @@ describe("orphan steering guard", () => {
       testApi.setOrphanPaneOpsForTest({
         find(path: string) {
           looked.push(path);
-          return { status: "found", surface: "pi-subagents:%9" };
+          return { status: "found", surface: "pi-subagents:%9", legacy: true };
         },
         send(surface: string, text: string) {
           sent.push([surface, text]);

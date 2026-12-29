@@ -3,6 +3,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { clearUnreadQuestion } from "./local-control.ts";
+import { CONTROL_RUNTIME_ENV, reservePiBinding } from "./pi-control-binding.ts";
 import { getSubagentActivityFile } from "./activity.ts";
 import { completionSuffix, sendLongCommand, shellEscape, tagSurface, type SurfaceKind } from "./tmux.ts";
 
@@ -128,6 +130,7 @@ interface PiCommand {
 }
 
 export function sendPiSpawn(options: PiCommand & {
+  chainAttempt?: boolean;
   taskDelivery: "direct" | "artifact";
   fullTask: string;
 }) {
@@ -155,6 +158,9 @@ export function sendPiSpawn(options: PiCommand & {
   envParts.push(`PI_SUBAGENT_ID=${shellEscape(id)}`);
   envParts.push(`PI_SUBAGENT_ACTIVITY_FILE=${shellEscape(activityFile)}`);
   envParts.push(`PI_SUBAGENT_SURFACE=${shellEscape(surface)}`);
+  if (!options.chainAttempt) {
+    envParts.push(`${CONTROL_RUNTIME_ENV}=${shellEscape(process.env.XDG_RUNTIME_DIR ?? "")}`);
+  }
   const envPrefix = envParts.join(" ") + " ";
 
   // Pass the task to the sub-agent. Profile skills are discoverable through
@@ -184,7 +190,8 @@ export function sendPiSpawn(options: PiCommand & {
   const cdPrefix = cwd ? `cd ${shellEscape(cwd)} && ` : "";
 
   const piCommand = cdPrefix + envPrefix + parts.join(" ");
-  const doneFile = prepareSubagentDoneFile(artifactDir, id);
+  const doneFile = prepareSubagentDoneFile(artifactDir, options.chainAttempt ? id : `${id}.socket`);
+  const control = options.chainAttempt ? undefined : reservePiBinding(sessionFile, id);
   tagChildSurface(surface, sessionFile, doneFile);
   const command = `${piCommand}${completionSuffix(doneFile)}`;
   const launchScriptName = `${(name || "subagent")
@@ -203,7 +210,7 @@ export function sendPiSpawn(options: PiCommand & {
       `# Surface: ${surface}`,
     ].join("\n"),
   });
-  return { launchScriptFile, doneFile };
+  return { launchScriptFile, doneFile, control };
 }
 
 export function sendPiResume(options: PiCommand & { message: string }) {
@@ -243,13 +250,18 @@ export function sendPiResume(options: PiCommand & { message: string }) {
   if (autoExit) {
     resumeEnvParts.push(`PI_SUBAGENT_AUTO_EXIT=1`);
   }
+  resumeEnvParts.push(`${CONTROL_RUNTIME_ENV}=${shellEscape(process.env.XDG_RUNTIME_DIR ?? "")}`);
   const resumeEnvPrefix = resumeEnvParts.join(" ") + " ";
 
   // Resume in the subagent's original cwd so its tools and edits operate
   // where they did before.
   const resumeCdPrefix = cwd ? `cd ${shellEscape(cwd)} && ` : "";
 
-  const doneFile = prepareSubagentDoneFile(artifactDir, id);
+  const doneFile = prepareSubagentDoneFile(artifactDir, `${id}.socket`);
+  const control = reservePiBinding(sessionFile, id);
+  // A killed orphan may have left an unanswered request for the old run.
+  // Clear it only after acquiring exclusive ownership and before child input.
+  clearUnreadQuestion({ sessionFile, surface });
   tagChildSurface(surface, sessionFile, doneFile);
   const command = `${resumeCdPrefix}${resumeEnvPrefix}${parts.join(" ")}${completionSuffix(doneFile)}`;
   const launchScriptFile = join(
@@ -272,5 +284,5 @@ export function sendPiResume(options: PiCommand & { message: string }) {
       ...(resumeMsgFile ? [`# Resume message file: ${resumeMsgFile}`] : []),
     ].join("\n"),
   });
-  return { launchScriptFile, doneFile };
+  return { launchScriptFile, doneFile, control };
 }

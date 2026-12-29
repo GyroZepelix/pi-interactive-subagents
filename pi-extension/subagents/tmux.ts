@@ -519,7 +519,7 @@ function isNoServerError(error: unknown): boolean {
 }
 
 export type LiveTaggedPaneLookup =
-  | { status: "found"; surface: string }
+  | { status: "found"; surface: string; controlRun?: string; legacy?: true }
   | { status: "absent" }
   | { status: "unknown"; error: string };
 
@@ -564,7 +564,13 @@ export function findLiveTaggedPane(sessionPath: string): LiveTaggedPaneLookup {
       if (!pane?.startsWith("%") || !tag || dead === "1") continue;
       if (canonicalPath(tag) !== target) continue;
       if (doneFile && existsSync(doneFile)) continue;
-      return { status: "found", surface: formatSurfaceHandle(socket, pane) };
+      // Only a positively identified old launch may receive editor input.
+      // A missing or malformed tag is not permission to downgrade a socket run.
+      const marker = doneFile?.match(/\/subagent-done\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(\.socket)?\.code$/);
+      return {
+        status: "found", surface: formatSurfaceHandle(socket, pane),
+        ...(marker?.[2] ? { controlRun: marker[1] } : marker ? { legacy: true as const } : {}),
+      };
     }
   }
   return { status: "absent" };

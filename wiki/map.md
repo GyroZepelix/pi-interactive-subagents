@@ -6,7 +6,9 @@
 | --- | --- |
 | `pi-extension/subagents/index.ts` | Main Pi extension entry point, tool schemas, canonical profile selection, launch/resume orchestration, watchers, widgets, and message renderers. |
 | `pi-extension/subagents/local-launch.ts` | Surface selection, shell delay, pane tagging, local artifact paths and Pi spawn/resume script submission after preflight in `index.ts`. |
-| `pi-extension/subagents/local-control.ts` | Local run handles, pane input, activity and question sidecars, exit polling and Pi transcript reads. Acknowledgment decisions and parent delivery stay in `index.ts`. |
+| `pi-extension/subagents/local-control.ts` | Local run handles, Pi submission results, legacy pane input, activity and question sidecars, exit polling and Pi transcript reads. Parent orchestration stays in `index.ts`. |
+| `pi-extension/subagents/pi-control-binding.ts` | Exclusive session claim, private runtime paths, endpoint identity checks and run-specific cleanup. |
+| `pi-extension/subagents/pi-control.ts` | Unix socket listener and client, frame limits, duplicate suppression and receipt validation. |
 | `pi-extension/subagents/agents.ts` | YAML profile parsing, harness-specific validation, diagnostics, trusted nearest-project discovery, package/MCP capability resolution, global/project precedence, and canonical definitions. |
 | `pi-extension/subagents/mcp-config.ts` | Read-only global/trusted-project MCP discovery, selected-entry validation, semantic normalization/digesting, non-secret canonical references, and replay identity verification. |
 | `pi-extension/subagents/agy.ts` | Pure AGY read-tool translation, generated primary-agent serialization, command construction, strict JSON result parsing, structured terminal provider evidence, and exact resume-state persistence/validation. |

@@ -77,6 +77,7 @@ import {
   type McpSupportTool,
 } from "./mcp-config.ts";
 import * as local from "./local-control.ts";
+import { lookupPiBinding, releasePiBinding } from "./pi-control-binding.ts";
 import {
   buildArtifactPath,
   getShellReadyDelayMs,
@@ -1772,6 +1773,13 @@ function reconcilePendingQuestion(running: RunningSubagent): void {
     return;
   }
 
+  if (running.control) {
+    // Socket children own the request until acceptance or cancellation.
+    // Unrelated terminal activity must never acknowledge a command.
+    if (local.readQuestion(running)?.id !== pending.id) clearMatchingPendingQuestion(running, pending.id);
+    return;
+  }
+
   // After a submitted answer, a later non-tool active phase proves the child
   // progressed beyond question waiting even if the short-lived ack marker was
   // missed. Tool activity alone may be a sibling call from the original batch.
@@ -1859,6 +1867,22 @@ async function handleSubagentSteer(
   const now = options.now ?? Date.now;
   const observedAt = now();
   observeRunningSubagent(running, observedAt, options.readActivity);
+  if (running.control) {
+    const pending = running.pendingQuestion;
+    if (pending?.answerSubmitted) {
+      const error = `An answer to question ${pending.id} was already submitted. Do not resend automatically.`;
+      return { content: [{ type: "text" as const, text: error }], details: { error, questionId: pending.id } };
+    }
+    if (pending) pending.answerSubmitted = pending.confirmationPending = true;
+    const result = await local.submitPiInput(running.control, running.name, rawMessage, pending?.id,
+      running.abortController?.signal);
+    if (runningSubagents.get(running.id) === running && pending && running.pendingQuestion === pending) {
+      pending.confirmationPending = false;
+      if (result.details.status === "delivered") clearMatchingPendingQuestion(running, pending.id);
+      else if (result.details.error) pending.answerSubmitted = false;
+    }
+    return result;
+  }
   reconcilePendingQuestion(running);
 
   const pendingQuestion = running.pendingQuestion;
@@ -2042,6 +2066,33 @@ async function guardLiveOrphan(
   }
 
   const lookup = orphanPaneOps.find(sessionPath);
+  if (!("harness" in entry)) {
+    const refuse = (reason: string) => {
+      const error = `Cannot safely control or resume "${name}": ${reason}. No message sent or second process started.`;
+      return { content: [{ type: "text" as const, text: error }], details: { name, error, status: "unknown" } };
+    };
+    if (entry.sessionId && getSessionId(sessionPath) !== entry.sessionId) return refuse("session identity changed");
+    try {
+      const binding = lookupPiBinding(sessionPath);
+      if (binding) {
+        if (lookup.status === "found" && lookup.controlRun !== binding.run) return refuse("pane and run disagree");
+        if (releasePiBinding(binding, "probe")) {
+          return refuse("the earlier child died; use a new explicit continuation after checking its work");
+        }
+        if (!rawMessage?.trim()) return refuse("a message is required");
+        // New children leave the request in place until the winner consumes
+        // it, including when a parent exits after announcing the question.
+        const request = local.readQuestion({ sessionFile: sessionPath, surface: "" });
+        if (request && request.name !== name) return refuse("question identity changed");
+        const result = await local.submitPiInput(binding, name, rawMessage, request?.id, getModuleAbortSignal());
+        result.content[0].text += " This child belongs to an earlier parent; its result will NOT be delivered to this session automatically.";
+        return { ...result, details: { ...result.details, orphan: true, sessionFile: sessionPath } };
+      }
+      if (lookup.status === "found" && !lookup.legacy) return refuse("no verified Pi control binding");
+    } catch {
+      return refuse("invalid Pi control binding");
+    }
+  }
   if (lookup.status === "absent") return null;
   if (lookup.status === "unknown") {
     const err =
@@ -2237,7 +2288,7 @@ async function launchSubagent(
   ctx: { sessionManager: { getSessionFile(): string | null; getSessionId(): string; getSessionDir(): string }; cwd: string },
   agentDefs: AgentDefinition,
   prepared: PreparedSingleAgentLaunch,
-  options?: { surface?: string; surfaceKind?: SurfaceKind },
+  options?: { surface?: string; surfaceKind?: SurfaceKind; chainAttempt?: boolean },
 ): Promise<RunningSubagent> {
   const startTime = Date.now();
   const id = randomUUID();
@@ -2468,7 +2519,8 @@ async function launchSubagent(
     artifactId: id,
   });
 
-  const { launchScriptFile, doneFile } = sendPiSpawn({
+  const { launchScriptFile, doneFile, control } = sendPiSpawn({
+    chainAttempt: options?.chainAttempt,
     id, name: params.name, agent: params.agent, surface, sessionFile: subagentSessionFile,
     artifactDir, activityFile, sandboxArgs: parts, agentDir: effectiveAgentDir,
     capabilityEnvironment,
@@ -2484,6 +2536,7 @@ async function launchSubagent(
     startTime,
     sessionFile: subagentSessionFile,
     launchScriptFile,
+    control,
     activityFile,
     doneFile,
     interactive: effectiveInteractive,
@@ -2539,7 +2592,7 @@ function deliverPendingQuestion(running: RunningSubagent): void {
   }
 
   if (running.pendingQuestion) {
-    if (running.pendingQuestion.id === request.id) {
+    if (!running.control && running.pendingQuestion.id === request.id) {
       local.dismissRequest(running, request.id);
     }
     return;
@@ -2551,7 +2604,7 @@ function deliverPendingQuestion(running: RunningSubagent): void {
     confirmationPending: false,
     sawWaiting: running.activity?.phase === "waiting",
   };
-  local.dismissRequest(running, request.id);
+  if (!running.control) local.dismissRequest(running, request.id);
 
   const name = running.name;
   const sessionId = existsSync(running.sessionFile) ? getSessionId(running.sessionFile) : null;
@@ -2628,9 +2681,12 @@ async function watchSubagent(
 
   try {
     const result = await local.pollRun(running, watchSignal, () => {
+      if (watchSignal.aborted) return;
       observeRunningSubagent(running);
       deliverPendingQuestion(running);
     }, poll);
+    if (watchSignal.aborted) throw new Error("Parent session ended");
+    if (running.control) releasePiBinding(running.control, "completed");
 
     const elapsed = Math.floor((Date.now() - startTime) / 1000);
 
@@ -2803,7 +2859,7 @@ async function watchSubagent(
         close(surface);
       } catch {}
     }
-    cleanupRunningQuestion(running);
+    if (!watchSignal.aborted || !running.control) cleanupRunningQuestion(running);
     runningSubagents.delete(running.id);
 
     if (signal.aborted) {
@@ -2916,7 +2972,7 @@ async function startPreparedModelChain(params: {
       ctx,
       preparedTarget.definition,
       chainLaunch,
-      { surfaceKind: params.surfaceKind },
+      { surfaceKind: params.surfaceKind, chainAttempt: true },
     );
     running.abortController = abortController;
     running.suppressStatusMessages = true;
@@ -3628,13 +3684,13 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         "so the SAME name works whether the subagent is running or finished: if it is still running, your message steers its live session; " +
         "if it has finished, your message resumes that session and continues it. " +
         "`name` and `message` are both required. " +
-        "A pending question answer requires its exact acknowledgment; other waiting Pi messages use newer child activity, both with bounded unconfirmed fallback. Active running messages report local submission. It does NOT, by itself, emit a new result. " +
+        "A pending question answer requires its exact acknowledgment. Regular Pi messages report submission, not completion; unconfirmed messages must not be automatically resent. It does NOT, by itself, emit a new result. " +
         "Resuming is a fire-and-forget async call: when the resumed sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up. " +
         "DO NOT poll, sleep, tail logs, or read session files to detect completion — the harness handles delivery. " +
         "DO NOT fabricate or assume results. After calling, either end your turn or work on other independent tasks.",
       promptSnippet:
         "Message a subagent by name: steers it if running, resumes it if finished (same name either way). " +
-        "`name` and `message` are required. Active steering reports submission; question replies require exact acknowledgment and other waiting Pi messages briefly await child activity. Resuming delivers its result later as a steer message. " +
+        "`name` and `message` are required. Active steering reports submission; question replies require exact acknowledgment. Do not automatically resend unconfirmed messages. Resuming delivers its result later as a steer message. " +
         "Do not poll or fabricate results.",
       parameters: Type.Object({
         name: Type.String({
@@ -3750,8 +3806,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         }
 
         // A child left running by an earlier parent process is not in the
-        // in-memory map. Steer its live tagged pane instead of resuming a
-        // second process on the same session file.
+        // in-memory map. Check its control claim and any live tagged pane
+        // before considering a new writer on the same session file.
         const orphanResult = await guardLiveOrphan(requestedName, entry, params.message);
         if (orphanResult) return orphanResult;
 

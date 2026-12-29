@@ -78,3 +78,225 @@ Outcome: retained learning
 - **Session evidence or selection reason:** The package glob excludes these scripts; the approved isolated run exercised both.
 - **Expected future benefit:** Distinguish ordinary integration results from real guest evidence and obtain setup approval first.
 - **Why this tier:** The entry point belongs with verification tiers, not production architecture.
+
+## Gamemaster checkpoint: 261227-1548-observe-and-steer-remote-or-sandboxed-subagents/02.01
+
+Date: 2026-12-29
+Dream log: [2026-12-29-1104-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md](../2026-12-29-1104-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md)
+Outcome: retained learning
+
+### Control module boundaries
+
+- **Exact written text:**
+
+```markdown
+| `pi-extension/subagents/local-control.ts` | Local run handles, Pi submission results, legacy pane input, activity and question sidecars, exit polling and Pi transcript reads. Parent orchestration stays in `index.ts`. |
+| `pi-extension/subagents/pi-control-binding.ts` | Exclusive session claim, private runtime paths, endpoint identity checks and run-specific cleanup. |
+| `pi-extension/subagents/pi-control.ts` | Unix socket listener and client, frame limits, duplicate suppression and receipt validation. |
+```
+
+- **Destination and classification:** `wiki/map.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/map.md:9` "Acknowledgment decisions and parent delivery stay in `index.ts`." - The local adapter reports socket results and the protocol validates receipts.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** Traced submitPiInput through sendPiControl and the child listener.
+- **Expected future benefit:** Locate identity checks separately from receipt and tool-result handling.
+- **Why this tier:** These are module responsibilities.
+
+### Architecture routing
+
+- **Exact written text:**
+
+```markdown
+- [Messaging and resume](./architecture/messaging-and-resume.md): regular Pi socket control, legacy terminal input, `ask_question` correlation, `subagent-registry.json` resume, and model-chain ownership handoff.
+```
+
+- **Destination and classification:** `wiki/architecture.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/architecture.md:10` "live tmux message transport" - The route must distinguish Pi control from terminal input.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** Fresh and resumed Pi steers reached the socket without using the editor.
+- **Expected future benefit:** Direct transport work to the correct architecture section.
+- **Why this tier:** This changes the architecture map.
+
+### Pi control and receipt semantics
+
+- **Exact written text:**
+
+```markdown
+- Resolve the session-unique name to a run. Regular local Pi launches and resumes, including legacy loadout replay, use a private Unix socket. The child submits multiline text through `pi.sendUserMessage` with `deliverAs: "steer"` and template expansion off. The tmux editor stays independent. Autonomous chain attempts do not open this channel (`pi-extension/subagents/local-launch.ts`, `pi-extension/subagents/subagent-runtime-control.ts`).
+- Each connection carries one versioned command of at most 64 KiB. Match run and command IDs in the receipt. The child rejects duplicate IDs without evicting earlier ones. Ordinary Pi steers, active or waiting, report `submitted`; only an accepted answer reports `delivered`. A missing or mismatched receipt after writing is `unconfirmed`, not permission to retry (`pi-extension/subagents/pi-control.ts`, `test/integration/pi-control.test.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/messaging-and-resume.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/architecture/messaging-and-resume.md:5` "Generic steering trims and flattens multiline text" - Socket input preserves multiline content and ordinary submission is distinct from answer delivery.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The real CLI kept its draft. The lost-receipt fixture recorded one dispatch and rejected the repeated command ID.
+- **Expected future benefit:** Avoid editor interference and false delivery reports.
+- **Why this tier:** These are the Pi wire and dispatch contracts.
+
+### Pending question ownership
+
+- **Exact written text:**
+
+```markdown
+- Running AGY children reject `subagent_message` before pane transport because headless one-shot active steering is unsupported. Claude still reports terminal submission, not consumption (`pi-extension/subagents/index.ts`).
+- `ask_question` keeps its tool promise pending after atomically writing a strict versioned `.ask` request with a unique ID. The watcher announces the request but leaves it for the socket child to remove on acceptance or cancellation, so parent replacement does not erase it. While waiting, the child rejects ordinary socket steers and contains private editor envelopes. It writes the matching ID acknowledgment and clears the pending record synchronously before resolving the tool, without queuing a user turn. Pi can request the model again only after that tool result, continuing the same run. Each child allows only one pending question: the tool guidance tells the child to combine every open question into one call numbered Q1, Q2, ... and to make a later call only for a question that depends on an earlier answer, and a concurrent second call is rejected with a message to combine the questions into one call. Batching therefore stays inside one call and does not weaken the single-pending guard (`pi-extension/subagents/question-protocol.ts`, `pi-extension/subagents/subagent-runtime-control.ts`, `pi-extension/subagents/index.ts`, `spec/archive/261208-1524-batch-several-questions-into-one-ask-question-call/plan.md`).
+```
+
+- **Destination and classification:** `wiki/architecture/messaging-and-resume.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/architecture/messaging-and-resume.md:11` "A protected first-loaded input handler contains malformed" - Socket children retain the request and do not accept terminal envelopes.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** An aborted watcher left the request available to a replacement parent. Only one racing answer won.
+- **Expected future benefit:** Keep stale and competing answers out of the model input queue.
+- **Why this tier:** The single-question rule belongs with Pi messaging.
+
+### Completion tag variants
+
+- **Exact written text:**
+
+```markdown
+10. Completion signals, in per-tick priority: the Pi `${sessionFile}.exit` error sidecar, the Claude Stop-hook sentinel file, then the per-launch exit-code file under `artifacts/<parent-session-id>/subagent-done/` (`<launch-id>.socket.code` for regular Pi spawn and resume, `<launch-id>.code` otherwise). Every Pi, Claude, and AGY launch or resume script writes that exit-code file (temp file plus rename, through `completionSuffix`) after the child process exits; the watcher samples it before checking the other two files, then reads and deletes it. The terminal `__SUBAGENT_DONE_<code>__` echo remains only as a fallback, captured with `capture-pane -J` so wrapping cannot split it. Screen text alone is unreliable: a pane narrower than the marker wraps it, and a later resize can make the shell prompt redraw erase it (`pi-extension/subagents/local-launch.ts`, `pi-extension/subagents/tmux.ts`, `pi-extension/subagents/index.ts`, `pi-extension/subagents/agy.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/spawn-and-completion.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/architecture/spawn-and-completion.md:14` "then the per-launch exit-code file" - The basename also identifies socket launches.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** Compared both script builders with tag parsing and the killed-child fixture.
+- **Expected future benefit:** Keep completion sampling and orphan classification consistent.
+- **Why this tier:** This is a launch-script detail.
+
+### Runtime storage boundary
+
+- **Exact written text:**
+
+```markdown
+- Durable state stays in Pi session and artifact directories, not a project database. Regular Pi also claims `<session>.control` beside the session and uses private runtime storage for its socket and owner record, with a short per-user fallback when `XDG_RUNTIME_DIR` is absent or too long (`pi-extension/subagents/session.ts`, `pi-extension/subagents/pi-control-binding.ts`).
+```
+
+- **Destination and classification:** `wiki/overview.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/overview.md:16` "Runtime state is file-backed under Pi session and artifact directories" - The socket and owner record use a separate runtime root.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** Verified the private endpoint with and without XDG_RUNTIME_DIR.
+- **Expected future benefit:** Distinguish live control files from durable replay data.
+- **Why this tier:** This is the high-level storage boundary.
+
+### Orphan identity and recovery
+
+- **Exact written text:**
+
+```markdown
+- **Check ownership before resuming a registered name.** `guardLiveOrphan` checks pane tags on the attached and private servers. A live match needs the canonical session or state path, a non-dead pane and no completion file. A shell can outlive its child. Unknown pane liveness blocks resume; a live AGY orphan refuses steering. An earlier parent's result is not forwarded to the replacement (`pi-extension/subagents/index.ts`, `pi-extension/subagents/tmux.ts`).
+- **Check the Pi claim even without a visible pane.** Match the canonical session, runtime, run and any live pane marker. Verify private ownership, live PID and socket identity before sending. A broken claim is not a legacy signal. A confirmed dead owner permits run-specific cleanup, not sending the same request to a new process. Continuation requires another explicit request and safe replay (`pi-extension/subagents/pi-control-binding.ts`, `pi-extension/subagents/index.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/runtime-safety.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/runtime-safety.md:45` "A live Pi or Claude orphan is steered" - A live pane alone is not sufficient evidence for either socket or legacy control.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** Restart tests refused mismatched markers, session IDs and substituted sockets. Cleanup did not affect a successor.
+- **Expected future benefit:** Prevent accidental terminal fallback, stale delivery and concurrent writers.
+- **Why this tier:** This rule protects local resume.
+
+### Terminal input and confirmation boundaries
+
+- **Exact written text:**
+
+```markdown
+- Never pass live text through shell arguments. Regular Pi uses `submitPiInput`, never an editor fallback. For Claude or a positively identified legacy orphan, flatten ordinary messages, load a UUID-named tmux buffer through stdin, paste with negotiated bracketed framing and deletion, then send Enter separately (`pi-extension/subagents/local-control.ts`, `pi-extension/subagents/tmux.ts`).
+- Neither a socket write nor unrelated activity confirms delivery. Require the exact command receipt for socket control. A successful tmux submission does not prove consumption. Never automatically replay or kill after an ambiguous timeout (`pi-extension/subagents/pi-control.ts`, `pi-extension/subagents/index.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/runtime-safety.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/runtime-safety.md:52` "Live Pi and Claude messages are not shell commands." - Only verified legacy or Claude input takes the terminal path; socket receipts replace activity inference.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The CLI received shell-like text unchanged. Wrong and missing receipts were unconfirmed.
+- **Expected future benefit:** Prevent unsafe fallback or replay after a lost response.
+- **Why this tier:** This is a runtime input safety rule.
+
+### Legacy tag safety
+
+- **Exact written text:**
+
+```markdown
+- Never rely on pane screen text as the only completion signal. Every launch or resume command must end with `completionSuffix(doneFile)` and set `doneFile` on its `RunningSubagent`; use a fresh launch UUID so a leftover file cannot finish a later run. Keep the `.socket.code` suffix on regular Pi launches: only the validated plain UUID `.code` variant can identify a legacy pane when no control claim exists. Signals written before child exit (`.exit`, Claude sentinel) must keep priority over the exit-code file (`pi-extension/subagents/local-launch.ts`, `pi-extension/subagents/tmux.ts`, `pi-extension/subagents/index.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/runtime-safety.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/runtime-safety.md:55` "Every launch or resume command must end" - The completion suffix distinguishes socket runs from potential legacy orphans.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The tag regression distinguishes UUID.code, UUID.socket.code, missing and malformed tags.
+- **Expected future benefit:** Prevent an unverified endpoint from receiving terminal input.
+- **Why this tier:** This is a runtime compatibility guard.
+
+### Activity versus delivery
+
+- **Exact written text:**
+
+```markdown
+Activity snapshots carry provider-supplied diagnostic text, so a diagnostic field must never invalidate the whole snapshot. The read feeds the stall watchdog. Only the legacy Pi path uses activity to confirm waiting replies or infer post-answer progress; socket delivery never depends on it. The child recorder collapses CR/LF runs to one space and truncates `toolCallId`, `toolName`, and `messageEventType` to 200 characters before writing. Cursor-provider tool-call IDs embed a newline (`call-...` newline `fc_..._N`). The parent reader drops an invalid optional diagnostic string; structural fields stay strict, and an `invalid` result names only the failing field. Stalled lines show only `invalid activity` or `no activity`, and status lines may add the validator field name. Raw error text and field values are never displayed (`pi-extension/subagents/activity.ts`, `pi-extension/subagents/status.ts`, `spec/archive/261024-1918-fix-false-stalled-status-from-invalid-activity-snapshots/plan.md`).
+```
+
+- **Destination and classification:** `wiki/conventions/runtime-safety.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/runtime-safety.md:74` "The same read gates the stall watchdog" - Activity no longer acknowledges socket input.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** Checked the control branch before the compatibility wait loop in handleSubagentSteer.
+- **Expected future benefit:** Do not infer acceptance from sibling tool activity.
+- **Why this tier:** This is a constraint on activity consumers.
+
+### Limits of Pi submission
+
+- **Exact written text:**
+
+```markdown
+- General stop/interrupt controls, confirmation of actual consumption for ordinary Pi or Claude input, cross-provider conversation transfer, chain crash recovery, shell-readiness redesign, broader configuration, further orchestration modularization, and unrelated dead-code cleanup remain deferred. Regular Pi confirms submission through its socket even when waiting, not generation success. Ambiguous timeout recovery remains explicit and operator-controlled (`pi-extension/subagents/subagent-runtime-control.ts`, `pi-extension/subagents/pi-control.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/development.md:57` "Waiting Pi input has bounded activity-based confirmation" - Current regular Pi returns a command receipt, not proof of consumption.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The extension API returns void while the socket correlates command receipts.
+- **Expected future benefit:** Avoid labeling a submitted steer as completed work.
+- **Why this tier:** This describes the limits of local validation.
+
+### Socket verification entry point
+
+- **Exact written text:**
+
+```markdown
+| `node --test test/integration/pi-control.test.ts` | Real Unix sockets, receipt loss, answer races, binding drift and live Pi draft preservation on spawn and resume. | Requires tmux and the working-tree Pi CLI. Uses disposable sessions and intercepts input before inference; no model call. |
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/development.md:19` "Real tmux pane creation, delivery, focus, capture, and cleanup." - Surface tests alone do not exercise control receipts or the Pi editor.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** Ran the four-case socket suite against the worktree runtime and isolated Pi CLI.
+- **Expected future benefit:** Select a non-model test for control and draft changes.
+- **Why this tier:** Specific to the local control suite.
+
+### CLI fixture session placement
+
+- **Exact written text:**
+
+```markdown
+- **Keep fixture sessions out of the agent root.** Pi 1.1.0 startup moves session JSONL files directly under `PI_CODING_AGENT_DIR` into session subdirectories. Use a separate agent directory so `--session` still names the seeded file (`test/integration/pi-control.test.ts`, Pi `dist/migrations.js`, `migrateSessionsFromAgentRoot`).
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/development.md:34` "Keep a UTF-8 locale in isolated tmux tests." - Agent-root migration is a separate cause of apparent missing session identity.
+- **Admission basis:** `observed failure prevention`
+- **Session evidence or selection reason:** Pi moved the synthetic JSONL and selected another identity. Separating the roots restored the expected session.
+- **Expected future benefit:** Avoid misdiagnosing a startup migration as a socket failure.
+- **Why this tier:** Specific to Pi CLI fixtures.
+
+### Unit test environment
+
+- **Exact written text:**
+
+```markdown
+Keep `PI_OFFLINE=1` scoped to offline Pi fixtures, not the top-level `npm test` run. Pi 1.1.0 skips the missing-package callback in offline mode, breaking the unit assertion that discovery chose `skip` (`test/test.ts`, Pi `dist/core/package-manager.js`).
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/development.md:25` "For a full clean run from a child, unset every `PI_SUBAGENT_*` variable" - The SDK also changes package resolution under an unrelated offline flag.
+- **Admission basis:** `observed failure prevention`
+- **Session evidence or selection reason:** The missing callback failure reproduced at the starting commit and disappeared with the flag unset.
+- **Expected future benefit:** Avoid false package-resolution regressions without enabling CLI network access.
+- **Why this tier:** This applies to the locked SDK test environment.

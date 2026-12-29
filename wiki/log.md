@@ -488,3 +488,23 @@ Use this shape for new entries:
 - Wiki pages changed: `wiki/conventions/development.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
 - Verification: compared the pane parser with captured separators and the manual setup with the test glob and completed proof.
 - Notes: the fixture is not production routing. No observation or index changes.
+
+## [2026-12-29] dream | Regular Pi socket control
+
+- Trigger: Gamemaster checkpoint for private Pi control, slice 02.01.
+- Inputs: working-tree `pi-extension/subagents/` control, launch, runtime and tmux modules, `test/test.ts`, `test/integration/pi-control.test.ts` and the isolated CLI and unit comparisons.
+- Wiki pages changed: `wiki/map.md`, `wiki/architecture.md`, `wiki/architecture/messaging-and-resume.md`, `wiki/architecture/spawn-and-completion.md`, `wiki/overview.md`, `wiki/conventions/runtime-safety.md`, `wiki/conventions/development.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
+- Disposition: SUPERSEDE `wiki/architecture.md` "live tmux message transport" - The route must distinguish Pi control from terminal input.
+- Disposition: SUPERSEDE `wiki/architecture/messaging-and-resume.md` "Generic steering trims and flattens multiline text" - Socket input preserves multiline content and ordinary submission is distinct from answer delivery.
+- Disposition: SUPERSEDE `wiki/architecture/messaging-and-resume.md` "uses a versioned private JSON envelope" - Socket input preserves multiline content and ordinary submission is distinct from answer delivery.
+- Disposition: SUPERSEDE `wiki/architecture/messaging-and-resume.md` "Pi question and waiting acknowledgments" - Socket children retain the request and do not accept terminal envelopes.
+- Disposition: SUPERSEDE `wiki/architecture/messaging-and-resume.md` "A protected first-loaded input handler" - Socket children retain the request and do not accept terminal envelopes.
+- Disposition: SUPERSEDE `wiki/architecture/spawn-and-completion.md` "then the per-launch exit-code file" - The basename also identifies socket launches.
+- Disposition: SUPERSEDE `wiki/overview.md` "Runtime state is file-backed" - The socket and owner record use a separate runtime root.
+- Disposition: SUPERSEDE `wiki/conventions/runtime-safety.md` "A live Pi or Claude orphan is steered" - A live pane alone is not sufficient evidence for either socket or legacy control.
+- Disposition: SUPERSEDE `wiki/conventions/runtime-safety.md` "Live Pi and Claude messages" - Only verified legacy or Claude input takes the terminal path; socket receipts replace activity inference.
+- Disposition: SUPERSEDE `wiki/conventions/runtime-safety.md` "Confirm waiting Pi delivery" - Only verified legacy or Claude input takes the terminal path; socket receipts replace activity inference.
+- Disposition: SUPERSEDE `wiki/conventions/runtime-safety.md` "Every launch or resume command must end" - Only verified legacy or Claude input takes the terminal path; socket receipts replace activity inference.
+- Disposition: SUPERSEDE `wiki/conventions/development.md` "Waiting Pi input has bounded activity-based confirmation" - Current regular Pi returns a command receipt, not proof of consumption.
+- Verification: traced fresh, resumed and orphan delivery, receipt handling, completion filenames and CLI fixture isolation against source and scoped test results.
+- Notes: the CLI tests stop before inference. No observation, routing-index or ingest checkpoint change.

@@ -8,14 +8,15 @@
  * end when the human exits the pane.
  *
  * `ask_question` keeps its tool promise pending after atomically publishing a
- * correlated request. The parent submits a private answer envelope through the
- * existing tmux input path; this protected extension consumes and acknowledges
- * that envelope, resolves the tool, and lets the same agent run continue.
+ * correlated request. Regular Pi accepts answers on its private socket;
+ * pre-cutover runs keep their protected input envelope.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Box, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { writeFileSync } from "node:fs";
+import { canonicalSession, CONTROL_RUNTIME_ENV, lookupPiBinding } from "./pi-control-binding.ts";
+import { servePiControl } from "./pi-control.ts";
 import { createSubagentActivityRecorder } from "./activity.ts";
 import { SUBAGENT_MODEL_CHAIN_ENV } from "./subagent-protocol.ts";
 import {
@@ -133,6 +134,10 @@ export default function (pi: ExtensionAPI) {
   const deniedToolsValue = process.env.PI_DENY_TOOLS;
   const autoExit = process.env.PI_SUBAGENT_AUTO_EXIT === "1";
   const modelChainAttempt = process.env[SUBAGENT_MODEL_CHAIN_ENV] === "1";
+  const runtime = modelChainAttempt ? undefined : process.env[CONTROL_RUNTIME_ENV];
+  const sessionFile = process.env.PI_SUBAGENT_SESSION;
+  const run = process.env.PI_SUBAGENT_ID;
+  let stopControl: ((terminal?: boolean) => void) | undefined;
   const recorder = createSubagentActivityRecorder({
     runningChildId: process.env.PI_SUBAGENT_ID,
     activityFile: process.env.PI_SUBAGENT_ACTIVITY_FILE,
@@ -216,35 +221,53 @@ export default function (pi: ExtensionAPI) {
     return error;
   }
 
-  pi.on("session_start", (_event, ctx) => {
+  function acceptAnswer(id: string, text: string): boolean {
+    const record = pendingQuestion;
+    if (!record || record.id !== id || record.signal?.aborted) return false;
+    try {
+      writeQuestionAcknowledgment(questionAcknowledgmentPath(record.sessionFile), id);
+    } catch {
+      return false;
+    }
+    // Consume synchronously before resolving: only this request can win.
+    clearPendingQuestion(record);
+    recorder.input();
+    removeMatchingQuestionRequest(questionRequestPath(record.sessionFile), id);
+    record.resolve(text);
+    return true;
+  }
+
+  pi.on("session_start", async (_event, ctx) => {
     recorder.sessionStart();
     toolNames = pi.getAllTools().map((tool) => tool.name).sort();
     denied = parseDeniedTools(deniedToolsValue);
     renderWidget(ctx, null);
+    if (runtime === undefined) return;
+    const binding = sessionFile && lookupPiBinding(sessionFile, runtime);
+    const file = ctx.sessionManager.getSessionFile();
+    if (!binding || binding.run !== run || !file || canonicalSession(file) !== binding.session) {
+      throw new Error("Cannot bind Pi control to this session");
+    }
+    const sessionId = ctx.sessionManager.getSessionId();
+    stopControl = await servePiControl(binding, sessionId, (input) => {
+      const current = ctx.sessionManager.getSessionFile();
+      if (finalized || !current || canonicalSession(current) !== binding.session ||
+          ctx.sessionManager.getSessionId() !== sessionId) return "rejected";
+      if (input.type === "answer") return acceptAnswer(input.questionId, input.text) ? "delivered" : "rejected";
+      if (pendingQuestion || parseQuestionAnswer(input.text).private) return "rejected";
+      // Pi's ExtensionAPI returns void. This confirms submission only, not
+      // queue consumption, provider success or a completed generation.
+      pi.sendUserMessage(input.text, { deliverAs: "steer", expandPromptTemplates: false });
+      return "submitted";
+    });
   });
 
   pi.on("input", (event) => {
     const parsed = parseQuestionAnswer((event as any).text ?? "");
     if (parsed.private) {
-      const record = pendingQuestion;
-      const answer = parsed.answer;
-      // Private protocol input is always contained. Malformed, stale, and
-      // mismatched envelopes must never become a queued child message.
-      if (!record || !answer || answer.id !== record.id) return { action: "handled" };
-
-      try {
-        writeQuestionAcknowledgment(questionAcknowledgmentPath(record.sessionFile), record.id);
-      } catch {
-        // Without the exact marker the parent cannot distinguish acceptance
-        // from an ambiguous tmux submission, so keep waiting rather than
-        // resolving an answer that can never be confirmed.
-        return { action: "handled" };
-      }
-
-      recorder.input();
-      removeMatchingQuestionRequest(questionRequestPath(record.sessionFile), record.id);
-      clearPendingQuestion(record);
-      record.resolve(answer.answer);
+      // Contain old envelopes even on socket runs, without allowing the
+      // editor to bypass run identity and duplicate-command checks.
+      if (runtime === undefined && parsed.answer) acceptAnswer(parsed.answer.id, parsed.answer.answer);
       return { action: "handled" };
     }
 
@@ -321,6 +344,7 @@ export default function (pi: ExtensionAPI) {
     }
 
     finalized = true;
+    stopControl?.();
     recorder.agentSettledDone();
     ctx.shutdown();
   });
@@ -366,6 +390,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_shutdown", (event) => {
+    stopControl?.(event.reason === "quit");
     const record = pendingQuestion;
     if (record) {
       removeMatchingQuestionRequest(questionRequestPath(record.sessionFile), record.id);

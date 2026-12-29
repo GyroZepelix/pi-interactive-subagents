@@ -55,7 +55,55 @@ Focused Current review. Reviewers apply the credible-harm blocker standard witho
 
 ## Attempt log
 
-No attempts recorded.
+### 2026-12-29 - 02.01
+
+- Started T02 at `4c8dd80cdf8d73eb90d432816cd6110c051e1c5d` after
+  T01 passed. Protected unrelated `spec/backlog.md`; no installs or model
+  calls in tests. macOS 26.4 arm64, Node 26.15.1, Pi 1.1.0, tmux 3.8a.
+- Under `pi-extension/subagents/`, added `pi-control-binding.ts` and
+  `pi-control.ts`; updated `local-launch.ts`, `local-control.ts`, `index.ts`,
+  `tmux.ts` and `subagent-runtime-control.ts`. Updated `test/test.ts` and
+  added `test/integration/pi-control.test.ts`. Registry and loadout formats
+  unchanged. As confirmed by the parent, only a verified old launch tag
+  permits legacy orphan delivery. An ambiguous run cannot fall back to
+  terminal input, replay automatically or claim another writer.
+- A3 passed. Real private Unix streams: one winning answer, preserved
+  unanswered request across watcher cancellation, exact stale and duplicate
+  rejection, wrong-run/malformed/oversized frames contained, lost receipt
+  after execution unconfirmed with one dispatch, 0700 directories and 0600
+  socket including without XDG_RUNTIME_DIR. Verified runtime, pane, session
+  and endpoint mismatch refusal and stale cleanup against a successor.
+  Fresh and resumed offline Pi CLI in disposable tmux used the worktree
+  runtime and a fixture intercepting every input before inference. A
+  replacement controller submitted multiline shell-like text without changing
+  the TUI draft. Killed both fixture children; each first post-loss request
+  refused delivery, leaving continuation explicit and subject to replay checks.
+- Isolated `env -i`, temporary HOME/TMPDIR/TMUX_TMPDIR, UTF-8 locale, no
+  inherited child settings. Commands and results:
+  - `npm test`: 347/347. Adding PI_OFFLINE=1 to the unit harness suppressed
+    Pi's missing-package callback on both HEAD and Current; reran clean.
+    The initial HEAD comparison fixture lacked config.json.example; supplied
+    that tracked file before comparison.
+  - `node --test test/integration/pi-control.test.ts`: 4/4. Initially Pi
+    moved the synthetic root-level JSONL; separated session and agent
+    roots. Kept PI_OFFLINE=1 for the CLI. Supplemental
+    `node --input-type=module -` probe: wrong-ID and missing replies both
+    unconfirmed, two commands/two writes, legacy resume strict read and
+    ask_question only with socket, chain no binding.
+  - `node --test test/integration/tmux-surface.test.ts`: 17/17 including
+    12 split and 5 detached on a disposable attached PTY (one client);
+    `env -u TMUX -u TMUX_PANE node --test test/integration/tmux-surface.test.ts`
+    5/5 detached, split excluded as designed. No disposable server left.
+  - `node --test --test-concurrency=1 test/integration/mcp-capability.test.ts`:
+    4/4. `node --check` on all changed TypeScript, `git diff --check` and
+    `npm pack --dry-run --json` passed (27 allowed files including both modules).
+- Independent Focused Current review: PASS, no findings. One targeted
+  coverage retry to confirm the initially missed packet, PASS. Reviewer
+  reused checks. Verified the full reviewed diff, including three untracked
+  files, was identical before progress updates.
+- No blocker. Pi's extension API returns submission, not generation success.
+  No live-provider test. Stop for a user-controlled checkpoint before a
+  fresh 02.02 invocation. T02 remains open.
 
 ## Completion and handoff
 
