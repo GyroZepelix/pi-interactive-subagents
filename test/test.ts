@@ -26,6 +26,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { storageRoots } from "../pi-extension/subagents/destinations.ts";
+import { authorizedCatalog } from "../pi-extension/subagents/authority.ts";
 import * as subagentsModule from "../pi-extension/subagents/index.ts";
 import { humanAccess, readTranscript } from "../pi-extension/subagents/human-control.ts";
 import { reservePiBinding } from "../pi-extension/subagents/pi-control-binding.ts";
@@ -326,6 +328,204 @@ async function withIsolatedAgentEnv(
     rmSync(root, { recursive: true, force: true });
   }
 }
+describe("authorized portable roles", () => {
+  const top = { names: null, lineage: [] };
+  const { resolvePortableLaunch: prepare, revalidatePortableLaunch: replay, __test__: api } = subagentsModule;
+
+  async function fixture(run: (fixture: any) => Promise<void>) {
+    await withIsolatedAgentEnv(async ({ projectDir, globalDir, projectAgentsDir, globalAgentsDir }) => {
+      const old = process.env.XDG_CONFIG_HOME;
+      process.env.XDG_CONFIG_HOME = join(globalDir, "xdg");
+      try {
+        const { config } = storageRoots();
+        mkdirSync(config, { recursive: true });
+        const set = (hosts: object) => writeFileSync(join(config, "destinations.json"), JSON.stringify(hosts));
+        const ssh = { type: "ssh", connection: "fixture" };
+        const sandbox = { type: "sandbox", image: "fixture" };
+        set({ test: ssh, private: sandbox });
+        const other = join(realpathSync(dirname(projectDir)), "other");
+        const agents = join(other, ".pi/agents");
+        writeAgentFile(globalAgentsDir, "scan.v2", "name: scan.v2", "global");
+        writeAgentFile(projectAgentsDir, "scan.v2", "name: scan.v2", "active");
+        writeAgentFile(agents, "scan.v2", "name: scan.v2\nbuiltin-tools: [read]", "alternate");
+        const trust = new ProjectTrustStore(globalDir);
+        trust.set(other, true);
+        trust.set(projectDir, true);
+        const ctx = createMockContext(projectDir);
+        const params = { agent: "scan.v2", task: "inspect", host: "test", profileFrom: other };
+        await run({ ctx, params, trust, set, ssh, sandbox, other, agents, globalDir, projectAgentsDir });
+      } finally { restoreEnvVar("XDG_CONFIG_HOME", old); }
+    });
+  }
+
+  it("uses absolute XDG roots only, leaving legacy status settings alone", () => {
+    const suffix = "dgjalic/pi-interactive-subagents";
+    assert.deepEqual(storageRoots({ XDG_CONFIG_HOME: "relative", XDG_CACHE_HOME: "", XDG_DATA_HOME: "/data" }, "/home"), {
+      config: "/home/.config/" + suffix, data: "/data/" + suffix, cache: "/home/.cache/" + suffix,
+    });
+    assert.equal(storageRoots({}, "/home").data, "/home/.local/share/" + suffix);
+  });
+
+  it("uses the same trusted catalog for listing and direct selection, never an ambient target", () =>
+    fixture(async ({ ctx, other, agents, trust, params }) => {
+      const mock = createMockExtensionApi();
+      subagentsModule.default(mock.api);
+      const call = (name: string, args: object) => mock.registeredTools.find(t => t.name === name)
+        .execute("route", args, undefined, undefined, ctx).then((result: any) => result.details);
+      const list = (args = {}) => call("subagents_list", args);
+      const spawn = (args = {}) => call("subagent", { agent: params.agent, task: "check", ...args });
+      writeAgentFile(agents, "hidden", "disable-model-invocation: true");
+      const source = { profileFrom: other };
+      assert.equal((await list()).agents[0].body, "active");
+      assert.deepEqual((await list(source)).agents.map((a: any) => a.body), ["alternate"]);
+      for (const agent of ["hidden", "scan.v2"]) {
+        const result = await spawn({ ...source, agent, cwd: ctx.cwd });
+        assert.match(result.error, /no session file|tmux/i); // reached post-preflight, no pane
+      }
+      for (const bad of [{ host: "test" }, { host: null }, { host: "" }, { workspace: {} }, { workspace: "empty" }]) {
+        assert.match((await spawn(bad)).error, /no local fallback/);
+        assert.match((await list(bad)).error, /no local fallback/);
+      }
+      writeAgentFile(agents, "scan.v2", "subagent_hosts: [test]");
+      assert.equal((await list(source)).agents.length, 0);
+      assert.equal((await spawn(source)).error, "unknown agent");
+      trust.set(other, false);
+      for (const profileFrom of [other, agents, "relative", other + "/.", join(agents, "hidden.md")]) {
+        assert.match((await list({ profileFrom })).error, /trusted project/);
+        assert.match((await spawn({ profileFrom })).error, /trusted project/);
+      }
+      ctx.isProjectTrusted = () => false;
+      assert.equal((await list()).agents[0].body, "global");
+    }));
+
+  it("requires independent name, source and host grants and rechecks the chain at nested use and replay", () =>
+    fixture(async ({ ctx, other, params, projectAgentsDir, ssh, set, trust, globalDir }) => {
+      const grant = (fields: string) => writeAgentFile(projectAgentsDir, "parent", "subagent_agents: [scan.v2]\n" + fields);
+      const source = "subagent_profile_sources: [" + other + "]";
+      const host = "subagent_hosts: [test]";
+      const names = new Set(["scan.v2"]);
+      const caller = async () => ({ self: "parent", names, lineage: (await authorizedCatalog(ctx, top)).lineage("parent") });
+      for (const only of ["", source, host]) {
+        grant(only);
+        await assert.rejects(prepare(ctx, params, await caller()), /not granted/);
+      }
+      grant(source + "\n" + host);
+      const child = await caller();
+      const moved = createMockContext(other);
+      assert.equal((await authorizedCatalog(moved, child)).agents[0].body, "active");
+      assert.equal((await authorizedCatalog(moved, child, other)).agents[0].body, "alternate");
+      assert.equal((await authorizedCatalog(ctx, { ...child, names: new Set() })).agents.length, 0);
+      await assert.rejects(prepare(ctx, params, { ...child, names: new Set() }), /not granted/);
+      await assert.rejects(prepare(ctx, params, { names, lineage: [] }), /not granted/);
+      const saved = await prepare(moved, params, child);
+      await replay(moved, params, saved, child);
+      const local = await authorizedCatalog(ctx, child, other);
+      const agent = local.agents[0];
+      writeFileSync(join(other, ".pi/APPEND_SYSTEM.md"), "captured");
+      const launch = api.prepareAgentLaunch({ agent: agent.name, task: "inspect", cwd: ctx.cwd, profileFrom: other },
+        agent, (api.prepareAgentSandbox(agent) as any).sandbox, ctx.cwd, true, local.lineage(agent.name)) as any;
+      const snapshot = launch.launch.loadout;
+      assert.equal(snapshot.version, 4);
+      assert.equal(snapshot.cwd, ctx.cwd);
+      assert.equal(snapshot.defaultAppendSystem, "captured");
+      assert.deepEqual(api.buildResumeCapabilityEnvironment(snapshot), launch.launch.capabilityEnvironment);
+      const session = join(globalDir, "session");
+      writeSubagentLoadout(session, snapshot);
+      assert.deepEqual(readSubagentLoadout(session), snapshot);
+      writeSubagentLoadout(session, { ...snapshot, lineage: [{ ...snapshot.lineage[0], unexpected: true }] });
+      assert.equal(readSubagentLoadout(session), null);
+      await api.authorizeReplay(ctx, snapshot, child);
+      await assert.rejects(api.authorizeReplay(ctx, { ...snapshot, builtinTools: ["bash"] }, child), /grants changed/);
+      set({ test: { ...ssh, connection: "changed" } });
+      await assert.rejects(replay(ctx, params, saved, child), /changed/);
+      set({ test: ssh });
+      trust.set(other, false);
+      await assert.rejects(api.authorizeReplay(ctx, snapshot, child), /trusted/);
+      trust.set(other, true);
+      grant(host);
+      await assert.rejects(authorizedCatalog(ctx, child, other), /changed/);
+      await assert.rejects(api.authorizeReplay(ctx, snapshot, child), /changed/);
+    }));
+
+  it("captures source prompts once and rejects unsupported harness, mode and destination grants", () =>
+    fixture(async ({ ctx, params, other, globalDir, agents, set, ssh }) => {
+      writeFileSync(join(globalDir, "APPEND_SYSTEM.md"), "global default");
+      writeFileSync(join(ctx.cwd, ".pi/APPEND_SYSTEM.md"), "wrong default");
+      assert.equal((await prepare(ctx, params)).prompt.defaultAppend, "global default");
+      const path = join(other, ".pi/APPEND_SYSTEM.md");
+      writeFileSync(path, "source default");
+      const request = { ...params, cwd: "/different/project", model: "provider/model" };
+      const saved = await prepare(ctx, request);
+      assert.equal(saved.model, request.model);
+      assert.equal(saved.cwd, request.cwd);
+      assert.equal(saved.sessionMode, "lineage-only");
+      assert.deepEqual(saved.prompt, { mode: "append", defaultAppend: "source default", role: "alternate" });
+      writeFileSync(path, "new default");
+      await replay(ctx, request, saved);
+      await assert.rejects(replay(ctx, request, { ...saved, builtinTools: ["bash"] }), /changed/);
+      await assert.rejects(replay(ctx, request, { ...saved, prompt: { ...saved.prompt, defaultAppend: "modified" } }), /changed/);
+      fs.unlinkSync(path);
+      symlinkSync(join(globalDir, "trust.json"), path);
+      await assert.rejects(prepare(ctx, request), /Unsafe portable append/);
+      for (const mode of ["task", "replace", "append"]) {
+        writeAgentFile(agents, "scan.v2", "system-prompt: " + mode + "\ndisable-default-append-system: true\nsession-mode: standalone", "persona");
+        const next = await prepare(ctx, params);
+        assert.equal(next.prompt.defaultAppend, null);
+        assert.equal(next.prompt.role, mode === "task" ? null : "persona");
+        assert.equal(next.task.includes("persona"), mode === "task");
+        assert.equal(next.sessionMode, "standalone");
+      }
+      for (const host of ["unknown", "user@machine", "constructor", "--proxy", ""]) await assert.rejects(prepare(ctx, { ...params, host }));
+      for (const grant of ["session-mode: fork", "cli: agy", "cli: claude", "builtin-tools: [codemode]", "subagent_hosts: [test]"]) {
+        writeAgentFile(agents, "scan.v2", grant);
+        await assert.rejects(prepare(ctx, params));
+      }
+      set({ test: { ...ssh, trustExtensions: true } });
+      await assert.rejects(prepare(ctx, params), /Invalid destinations/);
+    }));
+
+  it("inventories explicit registry, inherited, sibling and executable assets without shipping machine paths or credentials", () =>
+    fixture(async ({ ctx, params, agents, globalDir, set, ssh, sandbox }) => {
+      const base = join(agents, ".pi/skills");
+      const root = dirname(writeSkillFixture(base, "explicit"));
+      writeFileSync(join(root, "run.sh"), "echo safe", { mode: 0o700 });
+      const shared = join(base, "shared");
+      mkdirSync(shared);
+      writeFileSync(join(shared, "helper"), "support");
+      writeSkillFixture(join(globalDir, "skills"), "enabled");
+      writeSkillFixture(join(globalDir, "skills"), "second");
+      writeFileSync(join(agents, ".pi/mcp.json"), JSON.stringify({ mcpServers: { server: { command: "secret-marker" } } }));
+      const write = (extra = "") => writeAgentFile(agents, "scan.v2", "skills: [explicit]\nmcp-servers: [server]\n" + extra);
+      write();
+      const support = { explicit: ["shared"] };
+      for (const [inheritSkills, count] of [["none", 1], [["enabled"], 2], ["all", 3]] as const) {
+        set({ test: { ...ssh, inheritSkills, support } });
+        const saved = await prepare(ctx, params);
+        assert.equal(saved.skills.names.length, count);
+        assert.ok(saved.skills.files.some(f => f.path === "explicit/run.sh" && f.executable));
+        assert.ok(saved.skills.files.some(f => f.path === "shared/helper"));
+        assert.deepEqual(saved.builtinTools, []);
+        assert.match(saved.diagnostics[0], /server/);
+        assert.ok(!JSON.stringify(saved).includes(globalDir));
+        assert.ok(!JSON.stringify(saved).includes("secret-marker"));
+      }
+      writeSkillFixture(join(globalDir, "skills"), "explicit");
+      await assert.rejects(prepare(ctx, params), /ambiguous inherited/);
+      write("inherit-skills: false");
+      assert.deepEqual((await prepare(ctx, params)).skills.names, ["explicit"]);
+      set({ test: { ...sandbox, support: { explicit: ["missing"] } } });
+      await assert.rejects(prepare(ctx, params));
+      set({ test: { ...sandbox, support } });
+      const saved = await prepare(ctx, params);
+      writeFileSync(join(shared, "helper"), "changed");
+      await assert.rejects(replay(ctx, params, saved), /changed/);
+      symlinkSync(join(globalDir, "trust.json"), join(shared, "escape"));
+      await assert.rejects(prepare(ctx, params), /Unsafe/);
+      writeAgentFile(agents, "scan.v2", "mcp-servers: [{ name: server, required: true }]");
+      await assert.rejects(prepare(ctx, params), /Mandatory/);
+    }));
+});
+
 const SESSION_HEADER = { type: "session", id: "sess-001", version: 3 };
 const MODEL_CHANGE = { type: "model_change", id: "mc-001", parentId: null };
 const USER_MSG = {
@@ -7337,8 +7537,8 @@ describe("tool registration", () => {
     const props = subagentTool.parameters.properties;
     assert.deepEqual(
       Object.keys(props).sort(),
-      ["agent", "cwd", "model", "name", "task"],
-      "only agent/task/name/model/cwd should remain",
+      ["agent", "cwd", "host", "model", "name", "profileFrom", "task", "workspace"],
+      "only profile, task, runtime identity and routing selectors should remain",
     );
     assert.deepEqual(
       [...(subagentTool.parameters.required ?? [])].sort(),

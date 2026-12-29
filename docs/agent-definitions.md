@@ -13,6 +13,66 @@ Definitions are keyed by their effective `name`, not by filename. A project defi
 
 `PI_SUBAGENT_ALLOWED` applies after discovery. A nested subagent sees only the valid definitions its parent granted through `subagent_agents`.
 
+## Alternate catalogs and destination preflight
+
+`subagents_list({ profileFrom: "/absolute/project" })` and
+`subagent({ agent: "scan.v2", profileFrom: "/absolute/project", cwd: "/work", task: "Inspect" })`
+use the same catalog. Supply a canonical Pi-trusted project root with its own
+`.pi/agents`, not a profile file, symlink or agents directory. Only flat Pi
+profiles are currently eligible through this selector. Global fallback, hidden
+roles and invalid override blocking work as in ordinary discovery. Dots in a
+name have no routing meaning. The selected project supplies registry, ambient
+grant and default append lookup; the child cwd does not select a role.
+Without the selector, ordinary local discovery and append behavior remain.
+
+A delegating flat Pi profile may additionally declare:
+
+```yaml
+subagent_agents: [scan.v2]
+subagent_profile_sources: [/absolute/project]
+subagent_hosts: [lab]
+```
+
+The two additional lists are independent, exact and empty by default. They
+never replace the name allowlist. A nested call defaults to the pinned catalog
+even after a cwd override. Switching to another project or requesting a host
+requires that power through the delegation chain. A saved legacy allowlist
+grants neither. Invalid sources and missing or malformed target grants exclude
+the granting profile. New scoped sessions recheck the granting roles, trust
+and destination selections at nested use and replay; changed grants require a
+fresh spawn. An active-only trust decision cannot authorize a different cwd.
+
+**No remote or sandbox execution yet.** Explicit `host` or `workspace`
+requests fail, never launch locally. Preflight reads only the user-owned,
+non-group/world-writable
+`$XDG_CONFIG_HOME/dgjalic/pi-interactive-subagents/destinations.json`
+(default `~/.config/dgjalic/pi-interactive-subagents/destinations.json`;
+relative XDG settings are ignored), separate from legacy status config:
+
+```json
+{
+  "lab": { "type": "ssh", "connection": "lab-login", "inheritSkills": ["review"], "support": { "review": ["shared"] } },
+  "guest": { "type": "sandbox", "image": "development", "inheritSkills": "none" }
+}
+```
+
+Only configured aliases resolve. No SSH discovery, transfer, installation
+or host integration occurs. Portable preflight accepts standalone and
+lineage-only flat Pi roles, not fork. It rejects unmapped mandatory capabilities
+(including extensions, required MCP and codemode), and reports omitted
+optional MCP. It captures the launching source's default append text before
+the role, honors opt-out, and never reads the destination's default.
+
+`inheritSkills` selects enabled global skills: `"none"` (default), an exact
+name list, or `"all"`. Profile `inherit-skills: false` disables inheritance,
+not explicitly selected skills. Portable preflight requires named
+`<name>/SKILL.md` roots and unambiguous resolution. It inventories real
+files, executable flags and content fingerprints under those roots. Declare
+required sibling support directories per skill in `support`; prose is not
+a grant. Missing declared dependencies, internal links, hidden files,
+credential filenames and nested skills are refused. Only approve dedicated
+skill trees containing no sensitive material. A skill grants no tools.
+
 ## Subagent capability registries
 
 A registry holds MCP servers, Pi packages, and skills that only subagent profiles use. The parent Pi session never reads it. Each registry sits beside a profile directory and uses Pi's ordinary project layout:
@@ -88,6 +148,8 @@ Malformed YAML, unknown keys, invalid values, and invalid field types exclude th
 | `inherit-skills` | YAML boolean | `true`. Flat Pi profiles only. `false` launches the child with `--no-skills`, so only the listed skills load. Invalid on `cli: claude`, `cli: agy`, and `model-chain` profiles, even when `true`. |
 | `thinking` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max` | Optional. Applied with a profile model. |
 | `subagent_agents` | Comma-delimited string or YAML string array | Empty list. A non-empty list grants nested spawning and restricts targets to these effective names. |
+| `subagent_profile_sources` | YAML string array | Empty list. Additional trusted project roots for a delegating Pi role. |
+| `subagent_hosts` | YAML string array | Empty list. Additional configured aliases for a delegating Pi role. Preflight only. |
 | `auto-exit` | YAML boolean | `true` for Pi when omitted. When true, the child shuts down and reports its final response only after Pi settles automatic retries, recovery, and queued continuation. Set `false` for a hands-on child that stays in its pane until the user exits it. |
 | `interactive` | YAML boolean | Inverse of the resolved `auto-exit` (so `false` for a Pi profile that omits both). Controls whether stall and recovery transitions wake the parent; the widget still updates. |
 | `background` | YAML boolean | `false`. When true, a new spawn runs in its own detached session on the private tmux server (`tmux -L pi-subagents`) even inside tmux, so the parent window is not split. Messaging, results, and resume are unchanged. It applies only to spawning: a later resume inside tmux opens a split pane. Without a tmux client every child is detached regardless of this field. Valid for every harness and at the top level of `model-chain` profiles. See [Headless and background mode](../README.md#headless-and-background-mode). |
@@ -343,7 +405,7 @@ Coordinate the task and delegate only when useful.
 
 `name` in a `subagent` tool call is a runtime display and addressing name, separate from the profile's effective name. If omitted, the extension uses the profile name and adds `-2`, `-3`, and so on when needed. An explicit name is never auto-suffixed: it is rejected when already running, reserved by an in-flight launch, or registered in the current parent session.
 
-Each new Pi launch stores a strict snapshot beside the child session. It contains selected built-ins, ordered canonical profile extension paths, explicit spawning state and targets, non-secret MCP server references and support state, model, thinking level, system prompt state, cwd, and agent directory. Launches that select a registry MCP server, list skills, or set `inherit-skills: false` store version 3 `registry-capabilities`, which adds the exact canonical skill files and `inheritSkills`; all other launches keep the version 2 `mcp-capabilities` shape. `subagent_message` structurally validates this exact state and preflights profile/framework extension files, every stored skill file, and every stored MCP source/digest before creating a resume pane. A missing skill file or changed registry MCP entry refuses the resume with guidance to spawn fresh.
+Each new Pi launch stores a strict snapshot beside the child session. It contains selected built-ins, ordered canonical profile extension paths, explicit spawning state and targets, non-secret MCP server references and support state, model, thinking level, system prompt state, cwd, and agent directory. Launches that select a registry MCP server, list skills, or set `inherit-skills: false` store version 3 `registry-capabilities`, which adds the exact canonical skill files and `inheritSkills`; ordinary launches without these settings keep version 2 `mcp-capabilities`. Alternate, delegating and scoped nested Pi launches use version 4 `scoped-catalog`, which extends version 3 with local catalog identity and grant fingerprints. `subagent_message` structurally validates this exact state and preflights profile/framework extension files, every stored skill file, and every stored MCP source/digest before creating a resume pane. A missing skill file or changed registry MCP entry refuses the resume with guidance to spawn fresh.
 
 A resume opens a split pane inside tmux, even for a `background: true` profile, and a detached session on the private tmux server without a tmux client. When a child started by an earlier parent process is still running in its tagged pane, `subagent_message` submits the message to that pane instead of resuming a second process; see [Parent exit and restart](../README.md#parent-exit-and-restart).
 

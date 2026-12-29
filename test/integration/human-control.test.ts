@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { it } from "node:test";
@@ -47,6 +47,15 @@ for (const mode of ["rpc", "tui"]) it(`controls one live regular Pi run directly
   try {
     mkdirSync(join(env.PI_CODING_AGENT_DIR, "agents"), { recursive: true });
     writeFileSync(join(env.PI_CODING_AGENT_DIR, "agents/fixture.md"), "---\nname: fixture\nbuiltin-tools: []\n---\nOffline test.");
+    if (rpc) {
+      // A different trusted catalog, never the child cwd. The TUI exercises
+      // the unchanged default route against the global role of the same name.
+      const source = join(realpathSync(root), "catalog");
+      mkdirSync(join(source, ".pi/agents"), { recursive: true });
+      writeFileSync(join(source, ".pi/agents/fixture.md"), "---\nname: fixture\nbuiltin-tools: []\n---\nAlternate role.");
+      writeFileSync(join(source, ".pi/APPEND_SYSTEM.md"), "Source instructions.");
+      writeFileSync(join(env.PI_CODING_AGENT_DIR, "trust.json"), JSON.stringify({ [source]: true }));
+    }
     // The parent uses the production launch path. Replace only the runtime
     // extension argument with the test wrapper importing that same module.
     writeFileSync(join(root, "pi"), `#!/bin/bash
@@ -108,6 +117,12 @@ exec ${shellEscape(cli)} "\${args[@]}"
     const { launch } = await event(e => e.launch);
     assert.equal(launch.status, "started", diagnostic());
     await event(e => e.progress === "first-visible");
+    const saved = JSON.parse(readFileSync(launch.sessionFile + ".loadout.json", "utf8"));
+    assert.equal(saved.identity, rpc ? "Alternate role." : "Offline test.");
+    if (rpc) {
+      assert.equal(saved.defaultAppendSystem, "Source instructions.");
+      assert.equal(realpathSync(saved.cwd), realpathSync(root));
+    }
     await until(async () => (await command("list")).running[0]?.activity, diagnostic);
     const listed = (await command("list")).running[0];
     const target = { name: listed.name, run: listed.run };

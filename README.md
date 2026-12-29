@@ -274,6 +274,9 @@ subagent({ agent: "implementer", name: "dark-mode", task: "Implement the toggle"
 | `name` | No | Runtime display and addressing name. Omitted names are suffixed when needed; colliding explicit names are rejected |
 | `model` | No | Non-empty model override for a flat profile; rejected when the profile declares `model-chain` |
 | `cwd` | No | Non-empty working-directory override, trimmed and resolved from the active context when relative |
+| `profileFrom` | No | Canonical trusted project root for flat Pi profiles, also accepted by `subagents_list` |
+
+See [alternate catalogs](docs/agent-definitions.md#alternate-catalogs-and-destination-preflight) for source prompt selection and nested grants. The reserved `host` and `workspace` selectors are rejected until execution support is available. There is no local fallback.
 
 Spawn errors identify invalid profile files and explain where to create global or project profiles when none are available.
 

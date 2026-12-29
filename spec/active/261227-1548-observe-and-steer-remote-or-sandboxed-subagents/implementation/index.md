@@ -4,7 +4,7 @@ Plan: `../plan.md`
 Mode: sliced
 Assurance: high - remote inference uses provider authority, guest isolation protects personal files and credentials, and autonomous deletion can lose unexported work.
 Review tier: high - scoped checks and focused review per slice; separate Standards and Spec reviews at each segment boundary, expanded to whole-plan scope at the final gate.
-Current: `02.03`
+Current: `03.01`
 Expected implementation sessions: 12
 Implementation starting checkpoint: `439843f47b6671059ca971a16a015a0707558964`
 
@@ -104,7 +104,7 @@ Boundary 02.01 -> 02.02: Delivery, draft preservation and lost acknowledgments m
 
 Boundary 02.02 -> 02.03: Verify a working local client contract before adding destination-dependent routing.
 
-- [ ] 02.03: Resolve destinations and authorized portable roles (packet: `./02-03-portable-launch.md`)
+- [x] 02.03: Resolve destinations and authorized portable roles (packet: `./02-03-portable-launch.md`)
 
 Boundary 02.03 -> 03.01: Prove trust and effective permission checks before transferring data to another machine.
 

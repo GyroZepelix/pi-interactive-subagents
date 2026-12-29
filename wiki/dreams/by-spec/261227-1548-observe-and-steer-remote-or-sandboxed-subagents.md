@@ -366,3 +366,189 @@ Outcome: retained learning
 - **Session evidence or selection reason:** Ran both CLI modes with synthetic progress and real question and socket handling.
 - **Expected future benefit:** Select a client regression test without provider calls.
 - **Why this tier:** Specific to this integration fixture.
+
+## Gamemaster checkpoint: 261227-1548-observe-and-steer-remote-or-sandboxed-subagents/02.03
+
+Date: 2026-12-29
+Dream log: [2026-12-29-1143-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md](../2026-12-29-1143-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md)
+Outcome: retained learning
+
+### Public selectors
+
+- **Exact written text:**
+
+```markdown
+- `subagent`: requires `agent` and `task`; accepts an optional runtime display and addressing `name`, model override, and working directory. Both `subagent` and `subagents_list` accept `profileFrom` and reject explicit `host` or `workspace` without local fallback.
+```
+
+- **Destination and classification:** `wiki/map.md` - `Topic-specific dynamic knowledge` - `MERGE`
+- **Closest existing guidance:** `wiki/map.md:36` "accepts an optional runtime display and addressing" - Both discovery tools now recognize catalog selection.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** The registered tools rejected both reserved selectors in tests.
+- **Expected future benefit:** Avoid treating schema presence as execution support.
+- **Why this tier:** Public tool contract.
+
+### Catalog selection
+
+- **Exact written text:**
+
+```markdown
+1. `authorizedCatalog` uses the active cwd and trust by default, the pinned source for scoped children, or an authorized `profileFrom`. Apply the name allowlist and select one canonical definition independently of the destination cwd (`pi-extension/subagents/authority.ts`, `pi-extension/subagents/index.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/spawn-and-completion.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/architecture/spawn-and-completion.md:5` "discovers definitions from the active" - Scoped discovery need not follow the active cwd.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** An isolated nested registration kept its original role after a cwd change.
+- **Expected future benefit:** Prevent cwd-based role substitution.
+- **Why this tier:** Spawn ordering.
+
+### Trusted roots
+
+- **Exact written text:**
+
+```markdown
+- Ordinary project discovery uses active Pi trust. `profileFrom` requires a canonical absolute trusted project root with its own `.pi/agents` directory and currently selects only flat Pi roles. A session-only decision does not authorize another root (`pi-extension/subagents/authority.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/agent-profiles.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/agent-profiles.md:8` "only when the active extension context" - Trust is evaluated for the selected project.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** List and direct selection refused untrusted roots and individual files.
+- **Expected future benefit:** Keep alternate discovery inside Pi trust.
+- **Why this tier:** Profile location rules.
+
+### Nested powers
+
+- **Exact written text:**
+
+```markdown
+- A non-empty `subagent_agents` grants spawning tools and pins nested targets. Spawning tool names under `builtin-tools` invalidate the profile. A flat Pi role must grant extra roots and aliases separately with `subagent_profile_sources` and `subagent_hosts`; each requested switch needs that grant through the chain. Legacy name lists confer neither power (`pi-extension/subagents/authority.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/agent-profiles.md` - `Topic-specific dynamic knowledge` - `MERGE`
+- **Closest existing guidance:** `wiki/conventions/agent-profiles.md:40` "grants spawning tools and pins nested targets" - Name grants do not authorize a new source or destination.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** Separate name-only, source-only and host-only tests denied combined access.
+- **Expected future benefit:** Prevent indirect privilege expansion.
+- **Why this tier:** Nested profile validation.
+
+### Project MCP lookup
+
+- **Exact written text:**
+
+```markdown
+the selected trusted catalog project's `.pi/mcp.json`
+```
+
+- **Destination and classification:** `wiki/conventions/agent-profiles.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/agent-profiles.md:44` "the active trusted project's" - Alternate selection changes which project contributes ambient MCP.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** `authorizedCatalog` passes the source cwd through discovery to `loadMcpConfigCatalog`.
+- **Expected future benefit:** Check overrides in the right project.
+- **Why this tier:** MCP precedence.
+
+### Append source
+
+- **Exact written text:**
+
+```markdown
+Ordinary local lookup prefers the trusted child cwd's `.pi/APPEND_SYSTEM.md` to the child agent directory's `APPEND_SYSTEM.md`. Alternate catalogs and portable preflight use the trusted source project and launching agent directory instead.
+```
+
+- **Destination and classification:** `wiki/conventions/agent-profiles.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/agent-profiles.md:68` "The trusted child cwd's" - Alternate and portable preparation use source defaults.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The offline RPC launch captured the alternate default with a different cwd.
+- **Expected future benefit:** Avoid substituting destination instructions.
+- **Why this tier:** Prompt selection.
+
+### Portable skill inventory
+
+- **Exact written text:**
+
+```markdown
+Portable preflight keeps explicit skills. Destination `inheritSkills` adds enabled global skills (none by default, a subset or all) unless the role disables inheritance. Inventory named skill roots and only declared `support` siblings by relative path, executable flag and digest. Reject ambiguous selections, missing dependencies and internal links; skills never grant tools (`pi-extension/subagents/portable.ts`, `test/test.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/agent-profiles.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/agent-profiles.md:56` "a canonical skill file passed as `--skill`" - Portable preflight inventories assets rather than passing laptop paths.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** Fixture inventories covered executable and shared files, collisions, changed content and escaping links.
+- **Expected future benefit:** Preserve support files without copying the agent tree.
+- **Why this tier:** Portable profile resources.
+
+### Scoped sidecars
+
+- **Exact written text:**
+
+```markdown
+Versions 2 through 4 can store `defaultAppendSystem` for append mode. Replay uses saved text before the role, or just the role when absent. Version 4 (`scoped-catalog`) extends v3 with the catalog lineage and grant fingerprints; reauthorizing a role does not refresh its saved default.
+```
+
+- **Destination and classification:** `wiki/architecture/data-ownership.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/architecture/data-ownership.md:7` "Only v2/v3 append snapshots" - Scoped replay distinguishes authority from saved prompt text.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** `session.ts` validates v4 lineage and the RPC fixture inspected the captured text.
+- **Expected future benefit:** Preserve prompt behavior across schema changes.
+- **Why this tier:** Sidecar ownership.
+
+### Replay checks
+
+- **Exact written text:**
+
+```markdown
+- Replay stored permissions, never a fresh grant. Revalidate exact MCP references in v2 through v4, required skill files in v3 and v4, and current catalog lineage and grants in v4. Refuse drift before pane creation (`pi-extension/subagents/index.ts`, `pi-extension/subagents/session.ts`, `pi-extension/subagents/authority.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/invariants.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/architecture/invariants.md:7` "rather than re-reading a potentially changed profile" - The v4 check reads current authority without substituting new permissions.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** Scoped replay rejected revoked trust and altered built-ins.
+- **Expected future benefit:** Avoid granting a changed loadout on resume.
+- **Why this tier:** Cross-version invariant.
+
+### Child boundaries
+
+- **Exact written text:**
+
+```markdown
+Select roles only from the authorized catalog. Child commands set `PI_SUBAGENT_ALLOWED` to exact names. Empty lists deny all, as does a missing list with child session, role or scope markers. Match `PI_SUBAGENT_SCOPE` to the saved v4 loadout fingerprint before using its lineage (`pi-extension/subagents/index.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/runtime-safety.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/runtime-safety.md:19` "selected from the active trusted context" - A child must not become top-level when the name list is absent.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** `currentCaller` checks child markers and the isolated registration rejected sidecar drift.
+- **Expected future benefit:** Keep nested access fail-closed.
+- **Why this tier:** Runtime authorization.
+
+### Version selection
+
+- **Exact written text:**
+
+```markdown
+Use v4 `scoped-catalog` for alternate, delegating and scoped nested flat Pi launches. Other Pi launches persist a strict version 3 `registry-capabilities` snapshot when a launch has resolved skill files, `inherit-skills: false`, or a registry-scoped MCP reference, and otherwise the strict version 2 `mcp-capabilities` shape.
+```
+
+- **Destination and classification:** `wiki/conventions/runtime-safety.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/runtime-safety.md:39` "New Pi profile launches persist a strict version 3" - Scoped selection takes priority over skill and registry state.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** `prepareAgentLaunch` selects v4 before testing registry state.
+- **Expected future benefit:** Choose the right replay fixture.
+- **Why this tier:** Launch persistence.
+
+### Reauthorization
+
+- **Exact written text:**
+
+```markdown
+Pi resume preflights stored paths. `authorizeReplay` re-resolves v4 roles and their granting chain before orphan delivery or resume. Earlier snapshots do not refresh their roles; a scoped caller still needs current authority.
+```
+
+- **Destination and classification:** `wiki/conventions/runtime-safety.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/runtime-safety.md:43` "Pi resume never re-reads profiles" - Scoped replay must compare the saved role with current discovery.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** Changing the parent grant blocked replay in the nested test.
+- **Expected future benefit:** Preserve legacy replay while enforcing revocation.
+- **Why this tier:** Resume procedure.

@@ -1,7 +1,7 @@
 // Offline Pi CLI fixture. Wrap registration to call the real tools without
 // model generation. Do not intercept the human command or its UI responses.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import parent from "../../../pi-extension/subagents/index.ts";
 import child from "../../../pi-extension/subagents/subagent-runtime-control.ts";
@@ -32,7 +32,9 @@ export default function offlineClient(pi: ExtensionAPI) {
     pi.registerCommand("fixture-start", {
       description: "Launch the offline test child",
       async handler(_args, ctx) {
-        const result = await tool.execute("launch", { agent: "fixture", task: "test" }, undefined, undefined, ctx);
+        const source = join(process.env.HOME!, "catalog");
+        const params = { agent: "fixture", task: "test", ...(existsSync(source) ? { profileFrom: realpathSync(source) } : {}) };
+        const result = await tool.execute("launch", params, undefined, undefined, ctx);
         record({ launch: result.details });
       },
     });

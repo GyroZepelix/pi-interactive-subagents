@@ -1,5 +1,8 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getAgentDir, keyHint, ProjectTrustStore, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { authorizedCatalog, childProjectTrusted, fingerprint, type ActiveSource, type Authority, type Caller } from "./authority.ts";
+import { portablePolicy, portableSkills } from "./portable.ts";
+import { isDeepStrictEqual } from "node:util";
+import { getAgentDir, keyHint } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { Box, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { dirname, join, resolve } from "node:path";
@@ -10,6 +13,7 @@ import {
   writeFileSync,
   existsSync,
   mkdirSync,
+  lstatSync,
   copyFileSync,
   unlinkSync,
   statSync,
@@ -148,7 +152,15 @@ function getModuleAbortSignal(): AbortSignal {
   return ((globalThis as any)[POLL_ABORT_KEY] as AbortController).signal;
 }
 
+// Keep unsupported selectors in the schema: validators that strip unknown
+// fields must never turn a destination request into an ordinary local call.
+const routingParams = {
+  profileFrom: Type.Optional(Type.String({ description: "Canonical absolute trusted project root for profile discovery, independent of cwd." })),
+  host: Type.Optional(Type.String({ description: "Reserved. Nonlocal execution is not available." })),
+  workspace: Type.Optional(Type.String({ description: "Reserved. Workspace execution is not available." })),
+};
 const SubagentParams = Type.Object({
+  ...routingParams,
   agent: Type.String({
     description:
       "Which configured agent profile to spawn. This loads the profile's model, tool loadout, and " +
@@ -237,15 +249,28 @@ function parseSubagentAllowlist(raw: string | undefined): Set<string> | null {
 }
 
 const SUBAGENT_ALLOWLIST = parseSubagentAllowlist(process.env.PI_SUBAGENT_ALLOWED);
+const scopeId = process.env.PI_SUBAGENT_SCOPE;
+const childSession = process.env.PI_SUBAGENT_SESSION;
+const currentRole = process.env.PI_SUBAGENT_AGENT;
 
-async function discoverDefinitionsForContext(
-  ctx: Pick<ExtensionContext, "cwd" | "isProjectTrusted">,
-) {
-  return discoverAgentDefinitions({
-    cwd: ctx.cwd,
-    projectTrusted: ctx.isProjectTrusted(),
-    allowedNames: SUBAGENT_ALLOWLIST,
-  });
+function currentCaller(): Caller {
+  const names = SUBAGENT_ALLOWLIST ?? (childSession || currentRole || scopeId ? new Set<string>() : null);
+  if (!scopeId) return { names, self: currentRole, lineage: [] };
+  const saved = childSession && readSubagentLoadout(childSession);
+  if (!saved || !("version" in saved) || saved.version !== 4 || fingerprint(saved) !== scopeId) {
+    throw new Error("Missing or changed delegation snapshot");
+  }
+  return { names, self: currentRole, lineage: saved.lineage };
+}
+
+function denied(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return { content: [{ type: "text" as const, text: message }], details: { error: message } };
+}
+
+async function discoverDefinitionsForContext(ctx: ActiveSource, params: Partial<Static<typeof SubagentParams>> = {}) {
+  if ("host" in params || "workspace" in params) throw new Error("Destination execution is not available; no local fallback");
+  return authorizedCatalog(ctx, currentCaller(), params.profileFrom);
 }
 
 function agentDiscoveryHint(
@@ -1053,15 +1078,21 @@ function buildProfileCapabilityEnvironment(
   );
 }
 
+function scopeEnvironment(loadout: SubagentLoadout) {
+  return `PI_SUBAGENT_SCOPE=${fingerprint(loadout)}`;
+}
+
 function buildResumeCapabilityEnvironment(loadout: SubagentLoadout): string[] {
   const allowedAgents = loadout.spawnable ?? [];
   if ("version" in loadout) {
-    return buildVersionedCapabilityEnvironment(
+    const env = buildVersionedCapabilityEnvironment(
       loadout.builtinTools,
       allowedAgents,
       loadout.version === 1 ? undefined : loadout.mcpServerReferences,
       loadout.version === 1 ? undefined : loadout.mcpSupportTools,
     );
+    if (loadout.version === 4) env.push(scopeEnvironment(loadout));
+    return env;
   }
   return [`PI_SUBAGENT_ALLOWED=${shellEscape(allowedAgents.join(","))}`];
 }
@@ -1160,26 +1191,6 @@ function prepareAgentSandbox(
   };
 }
 
-/** A session-only trust decision applies only to the active Pi context. */
-function childProjectTrusted(
-  cwd: string,
-  agentDir: string,
-  activeCwd: string,
-  activeProjectTrusted: boolean,
-): boolean {
-  if (resolve(cwd) === resolve(activeCwd) && resolve(agentDir) === resolve(getAgentConfigDir())) {
-    return activeProjectTrusted === true;
-  }
-  try {
-    const decision = new ProjectTrustStore(agentDir).get(cwd);
-    if (decision !== null) return decision;
-    // Never let project settings authorize their own prompt.
-    return SettingsManager.create(cwd, agentDir, { projectTrusted: false }).getDefaultProjectTrust() === "always";
-  } catch {
-    return false;
-  }
-}
-
 function readDefaultAppendSystem(cwd: string, agentDir: string, projectTrusted: boolean): string | undefined {
   const projectPath = join(cwd, ".pi", "APPEND_SYSTEM.md");
   const path = projectTrusted && isExistingFile(projectPath)
@@ -1199,6 +1210,7 @@ function prepareAgentLaunch(
   sandbox: PreparedAgentSandbox,
   activeCwd: string,
   activeProjectTrusted: boolean,
+  lineage?: Authority[],
 ): { launch: PreparedAgentLaunch } | { error: string } {
   if (agent.modelChain && params.model !== undefined) {
     return {
@@ -1299,14 +1311,17 @@ function prepareAgentLaunch(
       return { error: error instanceof Error ? error.message : String(error) };
     }
   }
-  const defaultAppendSystem =
-    harness === "pi" && systemPromptMode === "append" && identity && !agent.disableDefaultAppendSystem
-      ? readDefaultAppendSystem(
+  const source = lineage?.at(-1);
+  let defaultAppendSystem: string | undefined;
+  if (harness === "pi" && systemPromptMode === "append" && identity && !agent.disableDefaultAppendSystem) {
+    defaultAppendSystem = source?.alternate
+      ? readDefaultAppendSystem(source.cwd, source.agentDir, source.trusted)
+      : readDefaultAppendSystem(
         targetCwdForSession,
         effectiveAgentDir,
         childProjectTrusted(targetCwdForSession, effectiveAgentDir, activeCwd, activeProjectTrusted),
-      )
-      : undefined;
+      );
+  }
   const loadoutBase = {
     agent: normalizedParams.agent ?? null,
     builtinTools: [...sandbox.builtinTools],
@@ -1324,25 +1339,24 @@ function prepareAgentLaunch(
     cwd: targetCwdForSession,
     agentDir: effectiveAgentDir,
   };
-  // Version 3 is written only when registry or skill state must be replayed,
-  // so profiles without it keep byte-identical version 2 snapshots.
+  // Keep the existing v2/v3 shapes for ordinary, non-delegating roles.
   const needsRegistryLoadout =
     sandbox.skillPaths.length > 0 ||
     !sandbox.inheritSkills ||
     sandbox.mcpServerReferences.some((reference) =>
       reference.scope === "global-registry" || reference.scope === "project-registry"
     );
-  const loadout: SubagentLoadout | null = harness !== "pi"
-    ? null
-    : needsRegistryLoadout
-      ? {
-        version: 3,
-        capabilityMode: "registry-capabilities",
-        ...loadoutBase,
-        skillPaths: [...sandbox.skillPaths],
-        inheritSkills: sandbox.inheritSkills,
-      }
-      : { version: 2, capabilityMode: "mcp-capabilities", ...loadoutBase };
+  let loadout: SubagentLoadout | null = null;
+  if (harness === "pi") {
+    const skills = { skillPaths: [...sandbox.skillPaths], inheritSkills: sandbox.inheritSkills };
+    if (lineage && (grantSpawning || source?.alternate || lineage.length > 1)) {
+      loadout = { version: 4, capabilityMode: "scoped-catalog", lineage, ...loadoutBase, ...skills };
+    } else if (needsRegistryLoadout) {
+      loadout = { version: 3, capabilityMode: "registry-capabilities", ...loadoutBase, ...skills };
+    } else {
+      loadout = { version: 2, capabilityMode: "mcp-capabilities", ...loadoutBase };
+    }
+  }
   if (loadout && !isSubagentLoadout(loadout)) {
     return {
       error:
@@ -1351,6 +1365,7 @@ function prepareAgentLaunch(
     };
   }
   if (loadout) {
+    if ("version" in loadout && loadout.version === 4) capabilityEnvironment.push(scopeEnvironment(loadout));
     const replayError = validateLoadoutPreflight(loadout);
     if (replayError) {
       return {
@@ -1381,6 +1396,95 @@ function prepareAgentLaunch(
       agyNativeTools,
     },
   };
+}
+
+// Never dereference a project-controlled prompt link into an unrelated
+// local file when preparing material for another machine.
+function portableAppend(cwd: string, agentDir: string, trusted: boolean) {
+  for (const root of trusted ? [join(cwd, ".pi"), agentDir] : [agentDir]) {
+    const file = join(root, "APPEND_SYSTEM.md");
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) continue;
+    const canonical = root === agentDir ? realpathSync(agentDir) : join(realpathSync(cwd), ".pi");
+    if (!stat.isFile() || stat.nlink !== 1 || realpathSync(file) !== join(canonical, "APPEND_SYSTEM.md")) {
+      throw new Error("Unsafe portable append prompt");
+    }
+    return readFileSync(file, "utf8");
+  }
+  return null;
+}
+
+type PortableRequest = Omit<Static<typeof SubagentParams>, "host" | "workspace"> & { host: string };
+
+/** Resolution boundary only. No local launch arguments or execution capability
+ * leave this function. The caller retains the original request on the parent. */
+export async function resolvePortableLaunch(
+  ctx: ActiveSource, params: PortableRequest, caller = currentCaller(), savedDefault?: string | null,
+) {
+  if ("workspace" in params || !params.host) throw new Error("Unsupported or missing destination");
+  const discovery = await authorizedCatalog(ctx, caller, params.profileFrom, params.host);
+  const role = discovery.agents.find(agent => agent.name === params.agent);
+  if (!role || !discovery.target) throw new Error("Unauthorized or invalid portable role");
+  const agent = applyPiProfileDefaults(role);
+  const policy = portablePolicy(agent, discovery.target, params.cwd);
+  const model = params.model?.trim() ?? agent.model ?? null;
+  if ((params.model !== undefined && !model) || (model && /[\\\x00-\x1f\x7f]|^[/.-]/.test(model))) {
+    throw new Error("Invalid portable model");
+  }
+  const { cwd, agentDir, trusted } = discovery.catalog;
+  const mode = agent.systemPromptMode!;
+  const defaultAppend = mode === "append" && !agent.disableDefaultAppendSystem
+    ? savedDefault === undefined ? portableAppend(cwd, agentDir, trusted) : savedDefault
+    : null;
+  const skills = await portableSkills(agent, discovery.target, agentDir);
+  const name = params.name?.trim() ?? agent.name;
+  if (!name || /[\x00-\x1f\x7f]/.test(name)) throw new Error("Invalid portable runtime name");
+  return {
+    version: 1, host: params.host, kind: discovery.target.type, ...policy,
+    agent: agent.name, name, model, thinking: agent.thinking ?? null,
+    autoExit: agent.autoExit, interactive: resolveEffectiveInteractive(params, agent),
+    background: agent.background ?? false, sessionMode: agent.sessionMode,
+    prompt: { mode, defaultAppend, role: mode === "task" ? null : agent.body },
+    task: buildSubagentTask({ task: params.task, body: agent.body,
+      systemPromptMode: mode === "task" ? undefined : mode, autoExit: !!agent.autoExit, inheritsConversationContext: false }),
+    builtinTools: agent.builtinTools, spawnable: agent.subagentAgents, skills,
+    authority: fingerprint({ target: discovery.target, lineage: discovery.lineage(agent.name), defaultAppend }),
+  };
+}
+
+export async function revalidatePortableLaunch(
+  ctx: ActiveSource, params: PortableRequest, saved: Awaited<ReturnType<typeof resolvePortableLaunch>>, caller = currentCaller(),
+) {
+  const snapshot = saved?.prompt?.defaultAppend;
+  if (snapshot !== null && typeof snapshot !== "string") throw new Error("Invalid portable snapshot");
+  const fresh = await resolvePortableLaunch(ctx, params, caller, snapshot);
+  if (!isDeepStrictEqual(fresh, saved)) throw new Error("Portable role, destination or grants changed");
+}
+
+/** Bind replay to the same parent and currently authorized profile. Reuse
+ * captured prompt text, never substitute a newly discovered default. */
+async function authorizeReplay(ctx: ActiveSource, loadout: SubagentLoadout, caller = currentCaller()) {
+  if (caller.names && (!loadout.agent || !caller.names.has(loadout.agent))) throw new Error("Role not granted");
+  if (!("version" in loadout) || loadout.version !== 4) {
+    if (caller.lineage.length) await authorizedCatalog(ctx, caller);
+    return;
+  }
+  const prior = loadout.lineage.at(-1)!;
+  const discovery = await authorizedCatalog(ctx, caller,
+    prior.alternate && caller.lineage.at(-1)?.cwd !== prior.cwd ? prior.cwd : undefined);
+  const lineage = discovery.lineage(prior.agent);
+  if (!isDeepStrictEqual(lineage, loadout.lineage)) throw new Error("Source, role or grants changed");
+  const role = discovery.agents.find(agent => agent.name === prior.agent)!;
+  const prepared = prepareAgentSandbox(role);
+  if ("error" in prepared) throw new Error(prepared.error);
+  const { sandbox } = prepared;
+  if (!isDeepStrictEqual(sandbox.builtinTools, loadout.builtinTools) ||
+      !isDeepStrictEqual(sandbox.extensionPaths, loadout.extensionPaths) ||
+      !isDeepStrictEqual(sandbox.skillPaths, loadout.skillPaths) ||
+      !isDeepStrictEqual(sandbox.mcpServerReferences, loadout.mcpServerReferences) ||
+      !isDeepStrictEqual(sandbox.mcpSupportTools, loadout.mcpSupportTools) ||
+      sandbox.inheritSkills !== loadout.inheritSkills ||
+      !isDeepStrictEqual(role.subagentAgents, loadout.spawnable ?? [])) throw new Error("Saved grants changed");
 }
 
 function validateLoadoutExtensionPaths(loadout: SubagentLoadout): string | null {
@@ -1456,7 +1560,7 @@ function validateLoadoutPreflight(loadout: SubagentLoadout): string | null {
   if (extensionError) return extensionError;
   if (!("version" in loadout) || loadout.version === 1) return null;
 
-  if (loadout.version === 3) {
+  if (loadout.version === 3 || loadout.version === 4) {
     for (const skillPath of loadout.skillPaths) {
       if (!isExistingFile(skillPath)) return `sandbox skill is missing: ${skillPath}`;
       try {
@@ -1519,7 +1623,7 @@ function applySandboxToParts(
     parts.push("--no-extensions", "--no-builtin-tools");
     if (loadout.grantSpawning) parts.push("-e", shellEscape(SPAWNING_EXTENSION_PATH));
 
-    if (loadout.version === 3) {
+    if (loadout.version === 3 || loadout.version === 4) {
       if (!loadout.inheritSkills) parts.push("--no-skills");
       for (const skillPath of loadout.skillPaths) {
         parts.push("--skill", shellEscape(skillPath));
@@ -2300,6 +2404,7 @@ export const __test__ = {
   buildSubagentTask,
   prepareAgentSandbox,
   prepareAgentLaunch,
+  authorizeReplay,
   validateLoadoutExtensionPaths,
   validateLoadoutPreflight,
   buildArtifactPath,
@@ -3288,7 +3393,10 @@ export default function subagentsExtension(pi: ExtensionAPI) {
 
         // Resolve once from the active context. The same canonical definition is
         // used for permission checks, diagnostics, launch, and loadout capture.
-        const discovery = await discoverDefinitionsForContext(ctx);
+        let discovery;
+        try {
+          discovery = await discoverDefinitionsForContext(ctx, params);
+        } catch (error) { return denied(error); }
         if (!params.agent) {
           return {
             content: [{
@@ -3339,6 +3447,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           preparedSandbox.sandbox,
           ctx.cwd,
           ctx.isProjectTrusted(),
+          discovery.lineage(agentDefs.name),
         );
         if ("error" in preparedLaunch) {
           return {
@@ -3704,10 +3813,13 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         "List all valid visible subagent definitions and profile diagnostics. " +
         "Scans the configured global agents directory and the nearest trusted project .pi/agents/. " +
         "Project definitions override global definitions with the same effective name.",
-      parameters: Type.Object({}),
+      parameters: Type.Object(routingParams),
 
-      async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {
-        const discovery = await discoverDefinitionsForContext(ctx);
+      async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+        let discovery;
+        try {
+          discovery = await discoverDefinitionsForContext(ctx, params);
+        } catch (error) { return denied(error); }
         const list = discovery.agents.filter((agent) => !agent.disableModelInvocation);
         const diagnosticText = formatDiscoveryDiagnostics(discovery);
 
@@ -3854,6 +3966,13 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         // A name that matches a currently-running subagent always steers it.
         const runningMatch = Array.from(runningSubagents.values()).find((r) => r.name === requestedName);
         if (runningMatch) {
+          try {
+            const caller = currentCaller();
+            if (caller.names) {
+              if (!runningMatch.agent || !caller.names.has(runningMatch.agent)) throw new Error("Role not granted");
+              if (caller.lineage.length) await authorizedCatalog(ctx, caller);
+            }
+          } catch (error) { return denied(error); }
           return await handleSubagentSteer({ name: requestedName, message: params.message });
         }
 
@@ -3895,6 +4014,18 @@ export default function subagentsExtension(pi: ExtensionAPI) {
             details: { error: err, harness: "chain", status: state?.status ?? "invalid" },
           };
         }
+
+        // Check the saved role before even delivering to a surviving orphan.
+        const snapshot = "harness" in entry ? null : readSubagentLoadout(entry.sessionFile);
+        try {
+          const caller = currentCaller();
+          if (snapshot) await authorizeReplay(ctx, snapshot, caller);
+          else if (caller.names) {
+            const profile = "harness" in entry ? readAgyResumeState(entry.stateFile)?.profileName : null;
+            if (!profile || !caller.names.has(profile)) throw new Error("Cannot verify delegated role");
+            await authorizedCatalog(ctx, caller);
+          }
+        } catch (error) { return denied(error); }
 
         // A child left running by an earlier parent process is not in the
         // in-memory map. Check its control claim and any live tagged pane
@@ -4075,7 +4206,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         // Reconstruct the sandbox from the snapshot written at spawn time.
         // Without it we cannot safely resume: relaunching bare would load every
         // global extension + the full toolset. Refuse rather than escalate.
-        const loadout = readSubagentLoadout(sessionPath);
+        const loadout = snapshot;
         if (!loadout) {
           const err =
             `Cannot safely resume "${requestedName}": no sandbox snapshot found for this session ` +
@@ -4250,7 +4381,13 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       const agentName = spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx);
       const task = spaceIdx === -1 ? "" : trimmed.slice(spaceIdx + 1).trim();
 
-      const discovery = await discoverDefinitionsForContext(ctx);
+      let discovery;
+      try {
+        discovery = await discoverDefinitionsForContext(ctx);
+      } catch (error) {
+        ctx.ui.notify((error as Error).message, "error");
+        return;
+      }
       const defs = discovery.agents.find((agent) => agent.name === agentName);
       if (!defs) {
         ctx.ui.notify(

@@ -516,3 +516,22 @@ Use this shape for new entries:
 - Wiki pages changed: `wiki/map.md`, `wiki/architecture/integrations-and-tradeoffs.md`, `wiki/architecture/data-ownership.md`, `wiki/conventions/development.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
 - Verification: traced command dispatch and file checks, compared with the offline terminal and RPC scenarios and the direct CLI probe.
 - Notes: live inference was excluded. Existing guidance already covers lifecycle fixture isolation.
+
+## [2026-12-29] dream | Catalog authority and portable preflight
+
+- Trigger: Gamemaster checkpoint for catalog and grant resolution, slice 02.03.
+- Inputs: `pi-extension/subagents/{authority,destinations,portable,agents,index,session}.ts`, `docs/agent-definitions.md`, `test/test.ts`, `test/integration/human-control.test.ts` and the completed slice evidence.
+- Wiki pages changed: `wiki/map.md`, `wiki/architecture/spawn-and-completion.md`, `wiki/conventions/agent-profiles.md`, `wiki/architecture/data-ownership.md`, `wiki/architecture/invariants.md`, `wiki/conventions/runtime-safety.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
+- Disposition: MERGE `wiki/map.md` "accepts an optional runtime display and addressing" - Both discovery tools now recognize catalog selection.
+- Disposition: SUPERSEDE `wiki/architecture/spawn-and-completion.md` "discovers definitions from the active" - Scoped discovery need not follow the active cwd.
+- Disposition: SUPERSEDE `wiki/conventions/agent-profiles.md` "only when the active extension context" - Trust is evaluated for the selected project.
+- Disposition: MERGE `wiki/conventions/agent-profiles.md` "grants spawning tools and pins nested targets" - Name grants do not authorize a new source or destination.
+- Disposition: SUPERSEDE `wiki/conventions/agent-profiles.md` "the active trusted project's" - Alternate selection changes which project contributes ambient MCP.
+- Disposition: SUPERSEDE `wiki/conventions/agent-profiles.md` "The trusted child cwd's" - Alternate and portable preparation use source defaults.
+- Disposition: SUPERSEDE `wiki/architecture/data-ownership.md` "Only v2/v3 append snapshots" - Scoped replay distinguishes authority from saved prompt text.
+- Disposition: SUPERSEDE `wiki/architecture/invariants.md` "rather than re-reading a potentially changed profile" - The v4 check reads current authority without substituting new permissions.
+- Disposition: SUPERSEDE `wiki/conventions/runtime-safety.md` "selected from the active trusted context" - A child must not become top-level when the name list is absent.
+- Disposition: SUPERSEDE `wiki/conventions/runtime-safety.md` "New Pi profile launches persist a strict version 3" - Scoped selection takes priority over skill and registry state.
+- Disposition: SUPERSEDE `wiki/conventions/runtime-safety.md` "Pi resume never re-reads profiles" - Scoped replay must compare the saved role with current discovery.
+- Verification: traced catalog and replay checks against working-tree source and the offline alternate RPC and nested registration fixtures.
+- Notes: preflight is not remote execution. No new observation, routing or ingest checkpoint.

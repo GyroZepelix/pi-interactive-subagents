@@ -12,6 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { validLineage, type Authority } from "./authority.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
@@ -160,10 +161,18 @@ export interface VersionedSubagentLoadoutV3 extends SubagentLoadoutBase {
   inheritSkills: boolean;
 }
 
+/** Additional local proof for alternate catalogs and delegating Pi roles. */
+export interface ScopedLoadout extends Omit<VersionedSubagentLoadoutV3, "version" | "capabilityMode"> {
+  version: 4;
+  capabilityMode: "scoped-catalog";
+  lineage: Authority[];
+}
+
 export type VersionedSubagentLoadout =
   | VersionedSubagentLoadoutV1
   | VersionedSubagentLoadoutV2
-  | VersionedSubagentLoadoutV3;
+  | VersionedSubagentLoadoutV3
+  | ScopedLoadout;
 export type SubagentLoadout = LegacySubagentLoadout | VersionedSubagentLoadout;
 
 /** Path of the loadout sidecar written next to a subagent session file. */
@@ -322,7 +331,7 @@ function hasValidVersionedFields(loadout: Record<string, unknown>): boolean {
     : spawnable === null;
 }
 
-// Only v2/v3 append snapshots may add the exact default captured at launch.
+// Only v2+ append snapshots may add the exact default captured at launch.
 function hasPromptSnapshotFields(loadout: Record<string, unknown>, fields: ReadonlySet<string>): boolean {
   if (!("defaultAppendSystem" in loadout)) return hasExactFields(loadout, fields);
   return loadout.systemPromptMode === "append" &&
@@ -338,10 +347,12 @@ function isVersionedSubagentLoadout(loadout: Record<string, unknown>): boolean {
       hasValidVersionedFields(loadout)
     );
   }
-  if (loadout.version === 3) {
+  if (loadout.version === 3 || loadout.version === 4) {
+    const scoped = loadout.version === 4;
     return (
-      hasPromptSnapshotFields(loadout, VERSIONED_V3_LOADOUT_FIELDS) &&
-      loadout.capabilityMode === "registry-capabilities" &&
+      hasPromptSnapshotFields(loadout, scoped ? new Set([...VERSIONED_V3_LOADOUT_FIELDS, "lineage"]) : VERSIONED_V3_LOADOUT_FIELDS) &&
+      (scoped ? loadout.capabilityMode === "scoped-catalog" && validLineage(loadout.lineage) &&
+        loadout.lineage.at(-1)?.agent === loadout.agent : loadout.capabilityMode === "registry-capabilities") &&
       hasValidVersionedFields(loadout) &&
       areCanonicalMcpServerReferences(loadout.mcpServerReferences) &&
       hasValidMcpSupportTools(loadout) &&

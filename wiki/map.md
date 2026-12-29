@@ -33,7 +33,7 @@
 
 The main extension registers these parent-session interfaces (`pi-extension/subagents/index.ts`):
 
-- `subagent`: requires `agent` and `task`; accepts an optional runtime display and addressing `name`, model override, and working directory.
+- `subagent`: requires `agent` and `task`; accepts an optional runtime display and addressing `name`, model override, and working directory. Both `subagent` and `subagents_list` accept `profileFrom` and reject explicit `host` or `workspace` without local fallback.
 - `subagent_message`: steers a running named agent or autonomously resumes its finished session.
 - `subagents_list`: lists visible discovered profiles.
 - `/subagent <agent> <task>`: converts a command into a spawn request.

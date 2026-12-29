@@ -297,7 +297,7 @@ Each task is a segment. Its packets describe the work for individual sessions.
   - Expected areas: Local orchestrator, tmux, question, status and guest proof fixtures.
   - Acceptance: Existing local behavior is pinned and unchanged after extraction. An isolated Apple Silicon proof demonstrates the required guest and browser boundary.
   - Verification: A1-A2, with parity established before the VM proof.
-- [ ] T02: Establish shared Pi control and destination rules
+- [x] T02: Establish shared Pi control and destination rules
   - Depends on: T01. Move Pi input off the terminal, verify human controls and authorize portable launch data.
   - Expected areas: Parent registration, runtime control, protocol, profiles, configuration and SDK tests.
   - Acceptance: A regular local Pi child is observable and controllable independently of the editor. Existing clients work. Only authorized portable launches resolve.

@@ -58,7 +58,56 @@ Focused Current review plus separate Standards and Spec reviews over T02. Demons
 
 ## Attempt log
 
-No attempts recorded.
+### 2026-12-29 - A5 and T02
+
+- Started at `9a484e796fb516d2b47438e1bdca9d46f307f225` after 02.02.
+  Verified the T02 base `4c8dd80cdf8d73eb90d432816cd6110c051e1c5d`
+  is a strict ancestor. Protected unrelated `spec/backlog.md`.
+- Added `pi-extension/subagents/{authority,destinations,portable}.ts`;
+  changed sibling `agents.ts`, `index.ts`, `session.ts`, `README.md`,
+  `docs/agent-definitions.md`, `test/test.ts` and
+  `test/integration/{human-control.test.ts,fixtures/human-client.ts}`.
+  Parent confirmed user-only XDG aliases, canonical trusted project roots,
+  independent source/host lists, working local profileFrom and explicit
+  refusal of host/workspace requests until execution is available.
+- A5 passed. List and direct preflight use one source, not child cwd.
+  Covered dotted and hidden names, trust refusal, invalid overrides,
+  unknown targets, fork and mandatory capability denial, optional MCP
+  diagnostics, XDG defaults, prompt placement/opt-out/replay, explicit
+  registry and enabled global skills, disabled inheritance, executable
+  and shared files, collisions, missing dependencies and link refusal.
+  Scoped v4 lineage and revalidation reject changed roles, destinations,
+  saved grants and assets. Existing loadout versions retain their shapes.
+- Clean temporary HOME/TMPDIR/TMUX_TMPDIR/XDG_RUNTIME_DIR, UTF-8,
+  working-tree extension and Pi CLI, no inherited child restrictions.
+  macOS 26.4 arm64, Node 26.15.1, Pi 1.1.0, tmux 3.8a.
+  - `node --test --test-name-pattern='authorized portable roles' test/test.ts`
+    5/5; `npm test` 354/354. Supplemental `PI_OFFLINE=1 node --input-type=module -`
+    loaded a fresh child registration with a real scoped sidecar; verified
+    nested list/direct eligibility in a different cwd, allowlist rejection,
+    grant revocation and changed sidecar refusal without launching a pane.
+  - `node --test test/integration/pi-control.test.ts` 4/4: A3 real sockets,
+    fresh/resumed CLI draft preservation, correlated reply, loss and drift.
+  - `node --test test/integration/human-control.test.ts` 2/2: A4 offline
+    RPC used the alternate role and saved source prompt with independent
+    cwd; TUI kept the default role. Both observed progress, steered and
+    answered once without transcript injection, with v1 status and result.
+  - `node --test test/integration/tmux-surface.test.ts` 17/17 attached
+    (disposable Python PTY, 12 split), repeated under
+    `env -u TMUX -u TMUX_PANE` 5/5 detached as intended.
+    `node --test --test-concurrency=1 test/integration/mcp-capability.test.ts` 4/4.
+  - `git diff --check`, changed TypeScript `node --check`, docs links,
+    examples and fences, spec helper validation passed.
+    `npm pack --dry-run --json` 31 allowed files. Initial ad hoc checker
+    omitted three tracked Claude plugin assets; corrected the checker.
+- Independent Focused 02.03, Standards T02 and Spec T02: PASS, no
+  findings. One coverage retry per gate, also PASS: supplied exact full
+  diffs to read-only reviewers without shell access, including untracked
+  files via --no-index. Verified byte-for-byte before progress edits.
+  Reviewers reused the above checks. No code correction retries.
+- No blocker or backlog candidate. No live model, older Pi, SSH, transfer
+  or guest execution tested here. T02 passed; stop for a user-controlled
+  Git checkpoint before a fresh 03.01 invocation.
 
 ## Completion and handoff
 

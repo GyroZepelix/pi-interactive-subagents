@@ -16,6 +16,7 @@ import {
   statSync,
   type Dirent,
 } from "node:fs";
+import { isAlias, isProjectPath } from "./destinations.ts";
 import { translateAgyTools } from "./agy.ts";
 import {
   loadMcpConfigCatalog,
@@ -76,6 +77,8 @@ export interface ParsedAgentDefinition {
   inheritSkills?: boolean;
   thinking?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   subagentAgents: string[];
+  subagentProfileSources?: string[];
+  subagentHosts?: string[];
   autoExit?: boolean;
   interactive?: boolean;
   /** Launch new spawns on the private detached tmux server even inside tmux. */
@@ -120,6 +123,8 @@ export interface DiscoverAgentDefinitionsOptions {
   cwd: string;
   projectTrusted: boolean;
   allowedNames?: ReadonlySet<string> | null;
+  agentDir?: string;
+  portable?: boolean;
 }
 
 type AgentFrontmatter = Record<string, unknown>;
@@ -143,6 +148,8 @@ const SUPPORTED_FIELDS = new Set([
   "inherit-skills",
   "thinking",
   "subagent_agents",
+  "subagent_profile_sources",
+  "subagent_hosts",
   "auto-exit",
   "interactive",
   "background",
@@ -802,6 +809,22 @@ export function parseAgentDefinition(
     }
   }
   const cli = optionalEnum<AgentCli>(frontmatter, "cli", CLI_VALUES, filePath, diagnostics);
+  const powers = {
+    subagent_profile_sources: [] as string[],
+    subagent_hosts: [] as string[],
+  };
+  for (const field of Object.keys(powers) as (keyof typeof powers)[]) {
+    if (!hasOwn(frontmatter, field)) continue;
+    const values = frontmatter[field];
+    if (modelChain || (cli && cli !== "pi") || !subagentAgents.length ||
+        !Array.isArray(values) || !values.every(field === "subagent_hosts" ? isAlias : isProjectPath) ||
+        new Set(values).size !== values.length) {
+      diagnostics.push(diagnostic(filePath, field,
+        "requires a flat Pi profile, non-empty subagent_agents and a list of distinct exact grants"));
+    } else {
+      powers[field] = values;
+    }
+  }
   if (modelChain !== undefined) {
     for (const field of [
       "cli", "model", "thinking", "extensions", "mcp-servers", "skill", "skills", "inherit-skills", "subagent_agents",
@@ -881,6 +904,8 @@ export function parseAgentDefinition(
     ...(inheritSkills !== undefined ? { inheritSkills } : {}),
     thinking: optionalEnum(frontmatter, "thinking", THINKING_VALUES, filePath, diagnostics),
     subagentAgents,
+    ...(powers.subagent_profile_sources.length ? { subagentProfileSources: powers.subagent_profile_sources } : {}),
+    ...(powers.subagent_hosts.length ? { subagentHosts: powers.subagent_hosts } : {}),
     autoExit: optionalBoolean(frontmatter, "auto-exit", filePath, diagnostics),
     interactive: optionalBoolean(frontmatter, "interactive", filePath, diagnostics),
     ...(background !== undefined ? { background } : {}),
@@ -1173,7 +1198,7 @@ function loadPackageCatalog(
   options: DiscoverAgentDefinitionsOptions,
   projectAgentsDir: string | null,
 ): PackageCatalog {
-  const agentDir = getAgentDir();
+  const agentDir = options.agentDir ?? getAgentDir();
   const settingsCwd = projectAgentsDir ? dirname(dirname(projectAgentsDir)) : options.cwd;
   const settingsManager = SettingsManager.create(settingsCwd, agentDir, {
     projectTrusted: options.projectTrusted,
@@ -1236,8 +1261,7 @@ function loadPackageCatalog(
  * sources resolve exactly as Pi would there. The registry is read-only and
  * has no global delta bases.
  */
-function loadRegistryPackageCatalog(agentsDir: string, kind: RegistryKind): PackageCatalog {
-  const agentDir = getAgentDir();
+function loadRegistryPackageCatalog(agentsDir: string, kind: RegistryKind, agentDir: string): PackageCatalog {
   const settingsManager = SettingsManager.create(agentsDir, agentDir, { projectTrusted: true });
   const settingsErrors: Partial<Record<SettingsScope, string>> = {};
   for (const entry of settingsManager.drainErrors()) {
@@ -1738,6 +1762,7 @@ type SkillContext = {
   label: string;
   /** Skill name to canonical skill file, in Pi's first-wins precedence. */
   skills: Map<string, string>;
+  collisions?: Set<string>;
   error?: string;
 };
 
@@ -1818,6 +1843,7 @@ async function loadSkillContext(params: {
       skillPaths,
       includeDefaults: false,
     });
+    const collisions = new Set(loaded.diagnostics.flatMap(d => d.collision ? [d.collision.name] : []));
     for (const skill of loaded.skills) {
       if (skills.has(skill.name)) continue;
       try {
@@ -1826,14 +1852,13 @@ async function loadSkillContext(params: {
         // An unreadable file cannot be granted; the name stays unavailable here.
       }
     }
+    return { label: params.label, skills, collisions };
   } catch (error: any) {
     return { label: params.label, skills, error: error?.message ?? String(error) };
   }
-  return { label: params.label, skills };
 }
 
-async function loadRegistrySkillContext(agentsDir: string, kind: RegistryKind): Promise<SkillContext> {
-  const agentDir = getAgentDir();
+async function loadRegistrySkillContext(agentsDir: string, kind: RegistryKind, agentDir: string): Promise<SkillContext> {
   const registryRoot = capabilityRegistryDir(agentsDir);
   const settingsManager = SettingsManager.create(agentsDir, agentDir, { projectTrusted: true });
   const settingsError = settingsManager.drainErrors()
@@ -1860,8 +1885,9 @@ async function loadRegistrySkillContext(agentsDir: string, kind: RegistryKind): 
 async function loadAmbientSkillContext(
   options: DiscoverAgentDefinitionsOptions,
   projectAgentsDir: string | null,
+  globalOnly = false,
 ): Promise<SkillContext> {
-  const agentDir = getAgentDir();
+  const agentDir = options.agentDir ?? getAgentDir();
   const settingsCwd = projectAgentsDir ? dirname(dirname(projectAgentsDir)) : options.cwd;
   const settingsManager = SettingsManager.create(settingsCwd, agentDir, {
     projectTrusted: options.projectTrusted,
@@ -1880,8 +1906,12 @@ async function loadAmbientSkillContext(
       : {},
     projectTrusted: options.projectTrusted,
     ...(settingsError ? { settingsError } : {}),
-    include: () => true,
+    include: resource => !globalOnly || resource.metadata.scope === "user",
   });
+}
+
+export function enabledGlobalSkills(agentDir: string) {
+  return loadAmbientSkillContext({ cwd: agentDir, agentDir, projectTrusted: false }, null, true);
 }
 
 function formatAlternatives(labels: readonly string[]): string {
@@ -1892,6 +1922,7 @@ function formatAlternatives(labels: readonly string[]): string {
 function resolveAgentSkills(
   agent: AgentDefinition,
   contexts: readonly SkillContext[],
+  portable = false,
 ): { skillPaths: string[] } | { diagnostics: AgentDiagnostic[] } {
   const diagnostics: AgentDiagnostic[] = [];
   const skillPaths: string[] = [];
@@ -1905,6 +1936,11 @@ function resolveAgentSkills(
           "skills",
           `cannot inspect ${context.label} skills safely for "${name}": ${context.error}`,
         ));
+        blocked = true;
+        break;
+      }
+      if (portable && context.collisions?.has(name)) {
+        diagnostics.push(diagnostic(agent.filePath, "skills", `ambiguous skill "${name}" in ${context.label}`));
         blocked = true;
         break;
       }
@@ -1928,7 +1964,8 @@ function resolveAgentSkills(
 export async function discoverAgentDefinitions(
   options: DiscoverAgentDefinitionsOptions,
 ): Promise<AgentDiscoveryResult> {
-  const globalAgentsDir = join(getAgentDir(), "agents");
+  const agentDir = options.agentDir ?? getAgentDir();
+  const globalAgentsDir = join(agentDir, "agents");
   const global = loadAgentsFromDir(globalAgentsDir, "global");
   const diagnostics = [...global.diagnostics];
   const agents = new Map(global.agents.map((agent) => [agent.name, agent]));
@@ -1966,8 +2003,8 @@ export async function discoverAgentDefinitions(
   )) {
     const catalog = loadPackageCatalog(options, projectAgentsDir);
     const registryCatalogs: ProfileRegistries<PackageCatalog> = {
-      global: loadRegistryPackageCatalog(globalAgentsDir, "global"),
-      project: projectAgentsDir ? loadRegistryPackageCatalog(projectAgentsDir, "project") : null,
+      global: loadRegistryPackageCatalog(globalAgentsDir, "global", agentDir),
+      project: projectAgentsDir ? loadRegistryPackageCatalog(projectAgentsDir, "project", agentDir) : null,
     };
     const resolved = await Promise.all(
       parsedAgents.map((agent) =>
@@ -1998,8 +2035,8 @@ export async function discoverAgentDefinitions(
   if (discovered.some((agent) => isPiHarnessFlatProfile(agent) && agent.skills.length > 0)) {
     const ambient = await loadAmbientSkillContext(options, projectAgentsDir);
     const registrySkills: ProfileRegistries<SkillContext> = {
-      global: await loadRegistrySkillContext(globalAgentsDir, "global"),
-      project: projectAgentsDir ? await loadRegistrySkillContext(projectAgentsDir, "project") : null,
+      global: await loadRegistrySkillContext(globalAgentsDir, "global", agentDir),
+      project: projectAgentsDir ? await loadRegistrySkillContext(projectAgentsDir, "project", agentDir) : null,
     };
     const resolvedSkillAgents: AgentDefinition[] = [];
     for (const agent of discovered) {
@@ -2007,7 +2044,7 @@ export async function discoverAgentDefinitions(
         resolvedSkillAgents.push(agent);
         continue;
       }
-      const resolution = resolveAgentSkills(agent, [...registriesFor(agent, registrySkills), ambient]);
+      const resolution = resolveAgentSkills(agent, [...registriesFor(agent, registrySkills), ambient], options.portable);
       if ("diagnostics" in resolution) {
         diagnostics.push(...resolution.diagnostics);
         continue;
