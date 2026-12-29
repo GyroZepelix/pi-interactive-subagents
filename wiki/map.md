@@ -37,6 +37,7 @@ The main extension registers these parent-session interfaces (`pi-extension/suba
 - `subagent_message`: steers a running named agent or autonomously resumes its finished session.
 - `subagents_list`: lists visible discovered profiles.
 - `/subagent <agent> <task>`: converts a command into a spawn request.
+- `/subagent-control [JSON]`: lists this parent's live regular Pi runs. Read and steer require the exact name and run; answer also requires the pending question ID. No orphan lookup or resume. Request parsing and transcript access live in `pi-extension/subagents/human-control.ts`.
 - Renderers for subagent results, status transitions, and questions.
 
 The runtime control registers protected `ask_question` and `Ctrl+Alt+O` for the tools widget. The trailing capability control registers no tools and applies the resolved profile capability set (`pi-extension/subagents/subagent-runtime-control.ts`, `pi-extension/subagents/subagent-capability-activation.ts`).

@@ -155,12 +155,16 @@ function readOwner(binding: PiBinding, path: string) {
   return record;
 }
 
-export function verifiedEndpoint(binding: PiBinding): string {
+export function verifiedPiOwner(binding: PiBinding): { socket: string; sessionId: string } {
   const { owner, socket } = current(binding);
   const record = readOwner(binding, owner);
   if (record.endpoint !== endpointIdentity(socket)) throw new Error("Replaced Pi control socket");
   process.kill(record.pid, 0);
-  return socket;
+  return { socket, sessionId: record.sessionId };
+}
+
+export function verifiedEndpoint(binding: PiBinding): string {
+  return verifiedPiOwner(binding).socket;
 }
 
 // Only the child, a proven dead PID or a completed launch which never bound

@@ -300,3 +300,69 @@ Keep `PI_OFFLINE=1` scoped to offline Pi fixtures, not the top-level `npm test` 
 - **Session evidence or selection reason:** The missing callback failure reproduced at the starting commit and disappeared with the flag unset.
 - **Expected future benefit:** Avoid false package-resolution regressions without enabling CLI network access.
 - **Why this tier:** This applies to the locked SDK test environment.
+
+## Gamemaster checkpoint: 261227-1548-observe-and-steer-remote-or-sandboxed-subagents/02.02
+
+Date: 2026-12-29
+Dream log: [2026-12-29-1122-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md](../2026-12-29-1122-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md)
+Outcome: retained learning
+
+### Live-only parent command
+
+- **Exact written text:**
+
+```markdown
+- `/subagent-control [JSON]`: lists this parent's live regular Pi runs. Read and steer require the exact name and run; answer also requires the pending question ID. No orphan lookup or resume. Request parsing and transcript access live in `pi-extension/subagents/human-control.ts`.
+```
+
+- **Destination and classification:** `wiki/map.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/map.md:37` "steers a running named agent or autonomously resumes its finished session." - The direct command uses run identity and never resumes.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** Both clients listed a live child and rejected the same target after completion.
+- **Expected future benefit:** Choose the correct interface for a human action.
+- **Why this tier:** Specific to the public Pi command surface.
+
+### RPC response correlation
+
+- **Exact written text:**
+
+```markdown
+- For direct control, verify `/subagent-control` via `get_commands`, then send it with RPC `prompt`, not `steer`. Match the inner request ID in the ephemeral `subagent-control` status JSON before its clear. The outer response confirms handling, not child delivery. Keep inspection UI-only, separate from v1 `subagents` and parent question/result messages (`README.md`, `pi-extension/subagents/index.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/integrations-and-tradeoffs.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/architecture/integrations-and-tradeoffs.md:8` "RPC hosts parse the v1 shape" - The control event has its own channel and request ID.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** The RPC client received the inner response and clear separately from the outer handled disposition.
+- **Expected future benefit:** Avoid mistaking command handling for confirmed child input.
+- **Why this tier:** This is a host integration contract.
+
+### Bounded transcript access
+
+- **Exact written text:**
+
+```markdown
+- Read live transcript pages only from the parent-bound run, never a client path. Match the live owner and session header, pin file identity and recheck the opened descriptor without following symlinks. Continue from the returned byte cursor: retry incomplete records and skip oversized ones through their newline (`pi-extension/subagents/human-control.ts`, `test/test.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/data-ownership.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/architecture/data-ownership.md:5` "Pi session JSONL files are authoritative for conversation entries and result summaries" - Live inspection also needs authorization and partial-record handling.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** Tests rejected replacement and symlink reads and continued across split UTF-8 and oversized records.
+- **Expected future benefit:** Keep reads confined to the intended file and preserve complete messages across pages.
+- **Why this tier:** Specific to live Pi transcript ownership.
+
+### Offline client checks
+
+- **Exact written text:**
+
+```markdown
+| `node --test test/integration/human-control.test.ts` | Direct observation, steering, question receipts and v1 compatibility in the working-tree Pi TUI and RPC clients. | Requires tmux, Python 3 PTY and local Pi CLI. Offline synthetic progress; the fixture records question and result wake-ups but suppresses their model turns. |
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/development.md:20` "Real Unix sockets, receipt loss, answer races, binding drift and live Pi draft preservation on spawn and resume." - The client suite additionally exercises the parent interfaces.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** Ran both CLI modes with synthetic progress and real question and socket handling.
+- **Expected future benefit:** Select a client regression test without provider calls.
+- **Why this tier:** Specific to this integration fixture.

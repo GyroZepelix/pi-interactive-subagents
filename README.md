@@ -60,7 +60,7 @@ The server starts with the environment of the parent that first used it and exit
 
 ### Parent exit and restart
 
-The extension never kills children when the parent exits or reloads. A child keeps running, but its result is not delivered to a later parent automatically; it remains in the child's session file. Its pane also stays open after the child finishes (at a shell prompt), inside tmux as well as on the detached server; close it with `tmux kill-pane` (add `-L pi-subagents` for detached panes) once you no longer need it. Every child pane is tagged with its session path (tmux pane option `@pi_subagent_session`) and its completion file. When a restarted parent sends `subagent_message` to a name whose tagged pane is still running, the message is submitted to that pane instead of resuming a second process on the same session file, and the reply says that the result will not arrive automatically. A still-running AGY child rejects the message. If tmux cannot answer the lookup, the resume is refused with a retry message. Hosts that need results should keep the parent alive while children run (see the `subagents` status below).
+The extension never kills children when the parent exits or reloads. A child keeps running, but its result is not delivered to a later parent automatically; it remains in the child's session file. Its pane also stays open after the child finishes (at a shell prompt), inside tmux as well as on the detached server; close it with `tmux kill-pane` (add `-L pi-subagents` for detached panes) once you no longer need it. Every child pane is tagged with its session path (tmux pane option `@pi_subagent_session`) and its completion file. When a restarted parent sends `subagent_message` to a name whose tagged pane is still running, the message is submitted to the live child instead of resuming a second process on the same session file, and the reply says that the result will not arrive automatically. A still-running AGY child rejects the message. If tmux cannot answer the lookup, the resume is refused with a retry message. Hosts that need results should keep the parent alive while children run (see the `subagents` status below).
 
 ### RPC status contract
 
@@ -71,6 +71,33 @@ Only when Pi runs with `--mode rpc` (`ctx.mode === "rpc"`), the extension also e
 - One `notify` per completed child: `info` on success, `error` on failure or interruption.
 
 Widget and status records are sent only when their content changes and contain no per-second timers. Both are cleared when no child runs. Completion still arrives as a `subagent_result` steer message whose `details` carry `name`, `agent`, `harness`, `exitCode`, `elapsed`, and, when available, `sessionFile`, `sessionId`, `errorMessage`, `interrupted`, `resumeSupported`, and `stats`. TUI mode keeps the existing widget and emits none of these records.
+
+### Direct terminal and RPC control
+
+In the **parent** Pi terminal, enter `/subagent-control` to list regular Pi children launched or resumed by this parent. Each entry has the exact `name`, unique `run` UUID and current `state`. Once observed, `activity` includes the latest event, phase, sequence and update time. A pending `question` includes its ID, text (up to 4096 characters), `truncated` and `answerLocked`. Check the child pane or original question before answering a truncated question. The snapshot can lag a child by a watcher tick. A starting child may not yet accept commands.
+
+Use the same command with one JSON argument for each action. Substitute values from the list; do not address a child by name alone. The terminal prints the response without sending a parent prompt.
+
+```text
+/subagent-control {"v":1,"id":"view1","op":"read","name":"scout","run":"<run>"}
+/subagent-control {"v":1,"id":"view2","op":"read","name":"scout","run":"<run>","cursor":512}
+/subagent-control {"v":1,"id":"go1","op":"steer","name":"scout","run":"<run>","text":"Check the second case."}
+/subagent-control {"v":1,"id":"reply1","op":"answer","name":"scout","run":"<run>","questionId":"<question.id>","text":"Yes."}
+```
+
+RPC hosts: verify `subagent-control` is registered using `get_commands` before sending anything. Use Pi's **prompt** method for an extension command, not RPC `steer` or `follow_up`. Separate the name and JSON with a literal space. For example, send one line:
+
+```json
+{"type":"prompt","id":"outer1","message":"/subagent-control {\"v\":1,\"id\":\"inspect1\",\"op\":\"list\"}"}
+```
+
+The outer response acknowledges command handling, **not child delivery**. Listen before sending: the result arrives as an `extension_ui_request` with `method: "setStatus"`, `statusKey: "subagent-control"`, and JSON in `statusText`, followed by a clear (no `statusText`). Match the **inner** `{v:1,id,status,...}` by your request ID, not event order or Pi's outer ID. Use a fresh ID of 1-64 ASCII letters, digits, dots, underscores or hyphens per request. A duplicate write ID cannot dispatch twice in a run. Keep JSON under 64 KiB; the child socket frame including metadata must also fit 64 KiB.
+
+- `ok`: list returns `running`; read returns the run snapshot plus `messages` (user, assistant and tool-result text), `cursor`, `more` and `truncated`. Omit the cursor to start at the beginning. Pass back the returned byte cursor for that run, including to check for later progress when `more` is false. Each page scans up to 64 KiB after header verification and returns at most 32 messages and 8192 text code units. Partial lines wait for the next read. Oversized lines can be skipped and long text clipped (`truncated`). Malformed records, hidden reasoning, tool arguments and non-text blocks are omitted. Treat text as untrusted, potentially sensitive data; do not execute or inject it into a model.
+- `submitted` means Pi accepted a steer, not that it generated a response. `delivered` confirms acceptance of the exact pending answer. A steer cannot answer a question. Only one answer wins; `answerLocked` marks an attempt awaiting resolution.
+- `invalid` means a malformed request (ID may be null), `unavailable` an inaccessible or expired run, and `rejected` a refused command. For `unconfirmed` or a missing receipt, **do not automatically retry**: the command may have executed. Inspect the run first.
+
+This interface uses the real Pi child and private run socket. It does not resume children, use terminal paste, accept paths, control older or orphaned runs, or target Claude, AGY or active chains. Inspection and receipts are UI-only. Questions and final results still follow normal parent orchestration; the existing v1 widget, status and result contracts are unchanged.
 
 ## Agent setup
 
@@ -258,11 +285,11 @@ subagent_message({ name: "inspector", message: "Also check authorization middlew
 
 Names are unique within one parent session and remain registered after a child finishes.
 
-- A running Pi or Claude child receives the message through a temporary tmux buffer and application-negotiated bracketed paste; the normalized message is not placed in a shell command or tmux argument.
+- Regular Pi children accept independent steering through a private run socket without touching the editor draft. Claude retains temporary tmux buffer delivery with bracketed paste.
 - A running AGY child rejects active messages without writing to its pane. Wait for the one-shot run to finish.
-- When a Pi child has a pending `ask_question`, the answer is wrapped in a private correlated envelope and delivered through the same stdin-backed tmux path. Only the matching child acknowledgment reports delivery; a timeout remains unconfirmed and never resends. Other waiting Pi messages retain activity-based confirmation, while active Pi and Claude paths report submission.
+- When a Pi child has a pending `ask_question`, only the matching child acknowledgment reports delivery. A timeout remains unconfirmed and never resends. Other socket messages report submission, even when Pi is waiting.
 - A finished Pi child resumes asynchronously and later reports another result.
-- A child left running by an earlier parent process is steered through its tagged pane instead of being resumed. See [Parent exit and restart](#parent-exit-and-restart).
+- A child left running by an earlier parent process is identified through its tagged pane instead of being resumed. Socket runs still require the matching live socket; only verified legacy launches use pane input. See [Parent exit and restart](#parent-exit-and-restart).
 - A successfully completed AGY child resumes asynchronously by its exact persisted conversation ID and immutable launch-time capability snapshot, including the exact additional workspace list. Existing version 1 snapshots replay their original boundary without acquiring the current parent cwd. Missing, malformed, mismatched, unavailable, or concurrently claimed state fails before pane creation.
 - Pi resume replays a strictly validated launch-time capability snapshot. It does not reread the profile or package settings.
 - New version 2 snapshots retain selected built-ins, ordered canonical profile extension paths, MCP support state, and non-secret server references. Resume uses current extension contents and revalidates each exact MCP source/digest before pane creation; missing, disabled, malformed, changed, source-mismatched, non-canonical, duplicated, or reserved state is refused with fresh-spawn guidance.
@@ -346,6 +373,8 @@ Safe unit, non-model MCP lifecycle, and package checks:
 ```bash
 npm test
 node --test --test-concurrency=1 test/integration/mcp-capability.test.ts
+node --test test/integration/pi-control.test.ts
+node --test test/integration/human-control.test.ts  # tmux, Python 3 PTY, offline Pi CLI
 npm pack --dry-run --json
 git diff --check
 ```

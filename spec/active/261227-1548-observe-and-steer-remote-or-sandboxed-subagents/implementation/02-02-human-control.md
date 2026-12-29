@@ -55,7 +55,55 @@ Focused Current review. Reviewers apply the credible-harm blocker standard witho
 
 ## Attempt log
 
-No attempts recorded.
+### 2026-12-29 - 02.02
+
+- Started at `03e121d2770e0048991d1bc558ecf25abf6adedb` after 02.01
+  passed. Unrelated `spec/backlog.md` protected. Parent confirmed the
+  additive command and offline CLI proof. No dependency or consumer changes.
+- Added `pi-extension/subagents/human-control.ts`, updated sibling
+  `index.ts` and `pi-control-binding.ts`, `README.md` and `test/test.ts`;
+  added `test/integration/human-control.test.ts` and
+  `test/integration/fixtures/human-client.ts`. The v1 client command
+  `/subagent-control` lists, reads, steers and answers over the current
+  parent's regular Pi runs. RPC uses a separate ephemeral status key.
+- A4 passed: actual attached TUI and headless RPC observed two transcript
+  updates and activity before completion, submitted one steer, rejected
+  the wrong question ID, confirmed the matching answer and observed one
+  terminal result. Verified idle clearing and existing v1 records. No
+  transcript in parent messages or queued input. Used worktree Pi CLI,
+  extension, launch, watcher and socket with synthetic progress and a
+  real ask_question tool invocation; fixture disabled the intentional
+  question/result model wake-ups after recording their options.
+- Direct command tests included busy context, stale parent/run and shutdown,
+  racing answers, duplicate writes, post-dispatch receipt loss, wrong name,
+  unsupported fields, file replacement/symlink, malformed and partial UTF-8
+  records, bounded paging and control-character sanitization.
+- Isolated `env -i`, temporary HOME/TMPDIR/TMUX_TMPDIR/XDG_RUNTIME_DIR,
+  UTF-8, no inherited child settings. macOS 26.4 arm64, Node 26.15.1,
+  Pi 1.1.0, tmux 3.8a. Checks:
+  - `npm test`: 349/349. Initial mock shutdown leaked into v1 and watcher
+    checks; isolated the instance and restored shared watcher state.
+  - `node --test test/integration/human-control.test.ts`: 2/2. macOS
+    script could not attach from a socket and a compile cache raced initial
+    teardown. Used Python PTY, bounded fixture cleanup and removed the
+    owned leftover cache. `PI_OFFLINE=1 node --input-type=module -`
+    supplemental RPC probe loaded index.ts without wrappers, discovered
+    the command and handled malformed, stale and list requests with no
+    agent start, parent messages or queued work.
+  - `node --test test/integration/pi-control.test.ts`: 4/4.
+  - `node --test test/integration/tmux-surface.test.ts`: 17/17 with one
+    attached disposable PTY, including all 12 split cases; repeated with
+    `env -u TMUX -u TMUX_PANE`: 5/5 detached, split excluded as designed.
+  - `node --test --test-concurrency=1 test/integration/mcp-capability.test.ts`:
+    4/4. `git diff --check`, `node --check` on changed TypeScript,
+    README links/fences/JSON examples and `npm pack --dry-run --json`
+    passed (28 allowed files including the protocol).
+- Independent Focused Current review: PASS, no findings, zero retries.
+  Reviewer inspected the full diff including all three untracked files
+  and direct integration, reusing passing checks. Verified byte-for-byte
+  match before progress edits. No live model or older Pi version tested.
+- No blocker. T02 remains open. Stop for a user-controlled Git checkpoint
+  before a fresh 02.03 invocation.
 
 ## Completion and handoff
 

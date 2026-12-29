@@ -4,7 +4,7 @@ Plan: `../plan.md`
 Mode: sliced
 Assurance: high - remote inference uses provider authority, guest isolation protects personal files and credentials, and autonomous deletion can lose unexported work.
 Review tier: high - scoped checks and focused review per slice; separate Standards and Spec reviews at each segment boundary, expanded to whole-plan scope at the final gate.
-Current: `02.02`
+Current: `02.03`
 Expected implementation sessions: 12
 Implementation starting checkpoint: `439843f47b6671059ca971a16a015a0707558964`
 
@@ -100,7 +100,7 @@ Segment gate: Demonstrate local terminal and RPC parity, independent steering, o
 
 Boundary 02.01 -> 02.02: Delivery, draft preservation and lost acknowledgments must work before exposing controls to clients.
 
-- [ ] 02.02: Expose terminal and RPC observation and control (packet: `./02-02-human-control.md`)
+- [x] 02.02: Expose terminal and RPC observation and control (packet: `./02-02-human-control.md`)
 
 Boundary 02.02 -> 02.03: Verify a working local client contract before adding destination-dependent routing.
 

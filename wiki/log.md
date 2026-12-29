@@ -508,3 +508,11 @@ Use this shape for new entries:
 - Disposition: SUPERSEDE `wiki/conventions/development.md` "Waiting Pi input has bounded activity-based confirmation" - Current regular Pi returns a command receipt, not proof of consumption.
 - Verification: traced fresh, resumed and orphan delivery, receipt handling, completion filenames and CLI fixture isolation against source and scoped test results.
 - Notes: the CLI tests stop before inference. No observation, routing-index or ingest checkpoint change.
+
+## [2026-12-29] dream | Direct Pi client control
+
+- Trigger: Gamemaster checkpoint for terminal and headless control, slice 02.02.
+- Inputs: `README.md`, `pi-extension/subagents/index.ts`, `human-control.ts`, `pi-control-binding.ts`, `test/test.ts` and `test/integration/human-control.test.ts`.
+- Wiki pages changed: `wiki/map.md`, `wiki/architecture/integrations-and-tradeoffs.md`, `wiki/architecture/data-ownership.md`, `wiki/conventions/development.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
+- Verification: traced command dispatch and file checks, compared with the offline terminal and RPC scenarios and the direct CLI probe.
+- Notes: live inference was excluded. Existing guidance already covers lifecycle fixture isolation.

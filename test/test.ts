@@ -27,6 +27,9 @@ import {
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import * as subagentsModule from "../pi-extension/subagents/index.ts";
+import { humanAccess, readTranscript } from "../pi-extension/subagents/human-control.ts";
+import { reservePiBinding } from "../pi-extension/subagents/pi-control-binding.ts";
+import { servePiControl } from "../pi-extension/subagents/pi-control.ts";
 import {
   discoverAgentDefinitions,
   parseAgentDefinition,
@@ -9836,6 +9839,155 @@ describe("RPC status, widget, and notify", () => {
       ...extra,
     };
   }
+
+  it("bounds and sanitizes transcript pages, keeps partial UTF-8 lines and skips oversized records", async () => {
+    const dir = createTestDir();
+    const file = createSessionFile(dir, [SESSION_HEADER]);
+    const line = (content: any) => JSON.stringify({ type: "message", message: { role: "assistant", content } }) + "\n";
+    const bytes = Buffer.from(line("last 🚀"));
+    try {
+      await withEnvAsync({ XDG_RUNTIME_DIR: dir }, async () => {
+        const binding = reservePiBinding(file, createQuestionId());
+        const stop = await servePiControl(binding, SESSION_HEADER.id, () => "rejected");
+        try {
+          const access = humanAccess({}, "parent", binding)!;
+          const read = (offset = 0) => readTranscript(binding, access.verify(), offset);
+          fs.appendFileSync(file, "{bad}\n" + line([
+            { type: "thinking", text: "private" }, { type: "image", data: "private" },
+            { type: "text", text: "public\x1b]52;abc\x07\u202e" },
+          ]));
+          fs.appendFileSync(file, bytes.subarray(0, -6));
+          const first = read();
+          assert.deepEqual(first.messages, [{ role: "assistant", text: "public\ufffd]52;abc\ufffd\ufffd" }]);
+          assert.equal(read(first.cursor).cursor, first.cursor);
+          fs.appendFileSync(file, bytes.subarray(-6));
+          const second = read(first.cursor);
+          assert.deepEqual(second.messages, [{ role: "assistant", text: "last 🚀" }]);
+          fs.appendFileSync(file, line("x".repeat(9000)) + line("y".repeat(70000)) + line("trailing"));
+          const capped = read(second.cursor);
+          assert.equal(capped.messages[0].text.length, 8192);
+          assert.ok(capped.more && capped.truncated);
+          const huge = read(capped.cursor);
+          assert.equal(huge.cursor - capped.cursor, 65536);
+          assert.ok(huge.more && huge.truncated);
+          assert.deepEqual(read(huge.cursor).messages, [{ role: "assistant", text: "trailing" }]);
+          assert.throws(() => read(Number.MAX_SAFE_INTEGER));
+          const other = join(dir, "foreign");
+          fs.renameSync(file, other);
+          writeFileSync(file, JSON.stringify(SESSION_HEADER) + "\n" + line("foreign"));
+          assert.throws(() => read());
+          fs.unlinkSync(file);
+          symlinkSync(other, file);
+          assert.throws(() => read());
+          fs.unlinkSync(file);
+          fs.renameSync(other, file);
+        } finally { stop(); }
+      });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("binds direct commands to the live parent, run and question without model or resume fallback", async () => {
+    const dir = createTestDir();
+    const file = createSessionFile(dir, [SESSION_HEADER]);
+    const run = createQuestionId();
+    const questionId = createQuestionId();
+    const { api, registeredCommands, sentMessages, sentUserMessages } = createMockExtensionApi();
+    const handlers: Record<string, Function> = {};
+    api.on = (event: string, handler: Function) => { handlers[event] = handler; };
+    // Shutdown invalidates module state; keep this fixture independent of
+    // the v1 widget/notification fixtures below.
+    const countKey = Symbol.for("pi-subagents/running-children-count");
+    const previousCount = (globalThis as any)[countKey];
+    const instance = await import(new URL("../pi-extension/subagents/index.ts?human-command-test", import.meta.url).href);
+    const testApi = instance.__test__;
+    instance.default(api);
+    const command = registeredCommands.find(c => c.name === "subagent-control");
+    const { ctx, statuses } = fakeCtx("rpc");
+    let session = "parent";
+    const manager = { getSessionId: () => session };
+    const busy = { ...ctx, sessionManager: manager, isIdle: () => false, hasPendingMessages: () => true };
+    handlers.session_start({}, busy);
+    const target = { name: "fixture", run };
+    const steer = { ...target, op: "steer", text: "continue" };
+    const answer = { ...target, op: "answer", text: "yes", questionId };
+    let seq = 0;
+    async function send(fields: object) {
+      const id = "test." + ++seq;
+      await command.handler(JSON.stringify({ v: 1, id, ...fields }), busy);
+      const replies = statuses.filter(([key, text]) => key === "subagent-control" && text)
+        .map(([, text]) => JSON.parse(text!));
+      return replies.find(reply => reply.id === id);
+    }
+    try {
+      await withEnvAsync({ XDG_RUNTIME_DIR: dir }, async () => {
+        const binding = reservePiBinding(file, run);
+        const abort = new AbortController();
+        const calls: string[] = [];
+        const close = await servePiControl(binding, SESSION_HEADER.id, input => {
+          calls.push(input.text);
+          if (input.text === "lost") abort.abort();
+          return input.type === "answer" ? "delivered" : "submitted";
+        });
+        const child: any = running(run, {
+          name: target.name, control: binding, sessionFile: file, abortController: abort,
+          human: humanAccess(manager, session, binding),
+        });
+        testApi.runningSubagents.set(run, child);
+        try {
+          for (const bad of [{ ...steer, path: file }, { ...steer, v: 2 }, { ...steer, text: "" },
+            { ...target, op: "read", cursor: -1 }, { ...steer, op: "resume" }, { ...answer, questionId: "" }]) {
+            assert.equal((await send(bad)).status, "invalid");
+          }
+          await command.handler("{bad", busy);
+          assert.equal(JSON.parse(statuses.at(-2)![1]!).status, "invalid");
+          assert.deepEqual(handlers.input({ text: "/subagent-control\t{}", source: "rpc" }), { action: "handled" });
+          session = "another";
+          assert.deepEqual((await send({ op: "list" })).running, []);
+          assert.equal((await send(steer)).status, "unavailable");
+          session = "parent";
+          const previous = statuses.length;
+          await command.handler("", { ...busy, sessionManager: { ...manager } });
+          assert.equal(statuses.length, previous);
+          assert.equal((await send({ ...steer, name: "other" })).status, "unavailable");
+          assert.equal((await send({ ...steer, run: createQuestionId() })).status, "unavailable");
+          assert.equal((await send(answer)).status, "rejected");
+          assert.deepEqual(calls, []);
+          const replay = JSON.stringify({ v: 1, id: "once", ...steer });
+          await command.handler(replay, busy);
+          await command.handler(replay, busy);
+          assert.equal(JSON.parse(statuses.at(-2)![1]!).status, "rejected");
+          const pending = { id: questionId, text: "ok?", answerSubmitted: false, confirmationPending: false };
+          child.pendingQuestion = pending;
+          assert.equal((await send(steer)).status, "rejected");
+          const [one, two] = await Promise.all([send(answer), send(answer)]);
+          assert.deepEqual([one.status, two.status], ["delivered", "rejected"]);
+          assert.equal(one.questionId, questionId);
+          assert.equal((await send(answer)).status, "rejected");
+          const next = createQuestionId();
+          child.pendingQuestion = { ...pending, id: next, answerSubmitted: false };
+          assert.equal((await send(answer)).status, "rejected");
+          const lost = { ...answer, questionId: next, text: "lost" };
+          assert.equal((await send(lost)).status, "unconfirmed");
+          child.abortController = new AbortController();
+          assert.equal((await send(lost)).status, "rejected");
+          assert.deepEqual(calls, ["continue", "yes", "lost"]);
+          assert.deepEqual(sentUserMessages, []);
+          assert.deepEqual(sentMessages, []);
+          const before = statuses.length;
+          const inflight = command.handler("", busy);
+          handlers.session_shutdown({}, busy);
+          await inflight;
+          assert.equal(statuses.length, before);
+        } finally { close(); }
+      });
+    } finally {
+      testApi.runningSubagents.clear();
+      handlers.session_start({}, busy); // replace the shutdown-aborted global watcher signal
+      (globalThis as any)[countKey] = previousCount;
+      testApi.setLatestCtxForTest(null);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   it("emits string lines and versioned JSON only on change and clears when idle", () => {
     const { ctx, widgets, statuses } = fakeCtx("rpc");

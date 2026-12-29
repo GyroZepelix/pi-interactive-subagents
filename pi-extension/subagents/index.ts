@@ -77,7 +77,8 @@ import {
   type McpSupportTool,
 } from "./mcp-config.ts";
 import * as local from "./local-control.ts";
-import { lookupPiBinding, releasePiBinding } from "./pi-control-binding.ts";
+import { displayText, humanAccess, parseHumanRequest, readTranscript, type HumanRequest } from "./human-control.ts";
+import { canonicalSession, lookupPiBinding, releasePiBinding } from "./pi-control-binding.ts";
 import {
   buildArtifactPath,
   getShellReadyDelayMs,
@@ -677,6 +678,7 @@ interface SubagentResult {
  * State for a launched (but not yet completed) subagent.
  */
 interface RunningSubagent extends local.LocalRun {
+  human?: ReturnType<typeof humanAccess>;
   id: string;
   name: string;
   task: string;
@@ -712,6 +714,7 @@ interface RunningSubagent extends local.LocalRun {
   /** Correlated ask_question state registered from the child's atomic request. */
   pendingQuestion?: {
     id: string;
+    text: string;
     answerSubmitted: boolean;
     confirmationPending: boolean;
     sawWaiting: boolean;
@@ -1819,6 +1822,100 @@ async function waitForQuestionAcknowledgment(
   }
 }
 
+// Shared by the tool and direct clients. Reserve a question synchronously,
+// before the first socket await. An ambiguous send keeps its reservation.
+async function submitRunningPiInput(running: RunningSubagent, rawMessage: string) {
+  const pending = running.pendingQuestion;
+  if (pending) pending.answerSubmitted = pending.confirmationPending = true;
+  const result = await local.submitPiInput(running.control!, running.name, rawMessage, pending?.id,
+    running.abortController?.signal);
+  if (runningSubagents.get(running.id) === running && pending && running.pendingQuestion === pending) {
+    pending.confirmationPending = false;
+    if (result.details.status === "delivered") clearMatchingPendingQuestion(running, pending.id);
+    else if (result.details.error) pending.answerSubmitted = false;
+  }
+  return result;
+}
+
+function describeHumanRun(running: RunningSubagent) {
+  const activity = running.activityRead?.ok ? running.activity : undefined;
+  const pending = running.pendingQuestion;
+  return {
+    name: running.name, run: running.id, state: classifyStatus(running.statusState, Date.now()).kind,
+    ...(activity && { activity: {
+      sequence: activity.sequence, updatedAt: activity.updatedAt, phase: activity.phase,
+      event: activity.latestEvent, scope: activity.activeScope,
+    } }),
+    ...(pending && { question: {
+      id: pending.id, text: displayText(pending.text.slice(0, 4096)), truncated: pending.text.length > 4096,
+      answerLocked: pending.answerSubmitted,
+    } }),
+  };
+}
+
+async function executeHumanRequest(request: HumanRequest, manager: ExtensionContext["sessionManager"]) {
+  const parentId = manager.getSessionId();
+  function authorized(running: RunningSubagent) {
+    const access = running.human;
+    return access && access.manager === manager && access.parentId === parentId &&
+      access.binding === running.control && access.binding.run === running.id &&
+      displayText(running.name) === running.name &&
+      !running.chainTarget && (!running.cli || running.cli === "pi") &&
+      !running.abortController?.signal.aborted;
+  }
+  if (request.op === "list") {
+    return { status: "ok", running: Array.from(runningSubagents.values()).filter(authorized).map(describeHumanRun) };
+  }
+
+  const running = runningSubagents.get(request.run);
+  if (!running?.human || !authorized(running) || running.name !== request.name || running.id !== request.run) {
+    return { status: "unavailable" };
+  }
+  const access = running.human;
+  if (canonicalSession(running.sessionFile) !== access.binding.session) return { status: "unavailable" };
+  const owner = access.verify();
+  if (request.op === "read") {
+    return { status: "ok", ...describeHumanRun(running), ...readTranscript(access.binding, owner, request.cursor) };
+  }
+
+  // Never reinterpret a stale answer as a steer or vice versa. The child
+  // checks again in case a new question appeared since the watcher's tick.
+  const pending = running.pendingQuestion;
+  if (access.writes.has(request.id) || access.writes.size >= 16384 ||
+      (request.op === "answer" ? pending?.id !== request.questionId || pending.answerSubmitted : !!pending)) {
+    return { status: "rejected" };
+  }
+  access.writes.add(request.id);
+  const result = await submitRunningPiInput(running, request.text);
+  return { status: result.details.status, run: running.id, questionId: pending?.id };
+}
+
+async function handleHumanCommand(pi: ExtensionAPI, args: string, ctx: ExtensionContext) {
+  const active = latestCtx;
+  if (!active || latestPi !== pi || sessionShutDown) return;
+  const parentId = ctx.sessionManager.getSessionId();
+  const current = () => !sessionShutDown && latestPi === pi && latestCtx === active &&
+    active.sessionManager === ctx.sessionManager && parentId === ctx.sessionManager.getSessionId() && ctx.hasUI;
+  if (!current()) return;
+  const { id, request } = parseHumanRequest(args.trim() ? args : '{"v":1,"id":"list","op":"list"}');
+  let reply;
+  try {
+    reply = request ? await executeHumanRequest(request, ctx.sessionManager) : { status: "invalid" };
+  } catch {
+    // Do not leak local paths, private endpoint metadata or raw errors.
+    reply = { status: "unavailable" };
+  }
+  if (!current()) return;
+  const json = JSON.stringify({ v: 1, id, ...reply });
+  if (ctx.mode === "rpc") {
+    // One ephemeral response event, never a persistent transcript widget.
+    ctx.ui.setStatus("subagent-control", json);
+    ctx.ui.setStatus("subagent-control", undefined);
+  } else if (ctx.mode === "tui") {
+    ctx.ui.notify(json, "info");
+  }
+}
+
 async function handleSubagentSteer(
   params: { name?: string; message?: string },
   options: {
@@ -1873,15 +1970,7 @@ async function handleSubagentSteer(
       const error = `An answer to question ${pending.id} was already submitted. Do not resend automatically.`;
       return { content: [{ type: "text" as const, text: error }], details: { error, questionId: pending.id } };
     }
-    if (pending) pending.answerSubmitted = pending.confirmationPending = true;
-    const result = await local.submitPiInput(running.control, running.name, rawMessage, pending?.id,
-      running.abortController?.signal);
-    if (runningSubagents.get(running.id) === running && pending && running.pendingQuestion === pending) {
-      pending.confirmationPending = false;
-      if (result.details.status === "delivered") clearMatchingPendingQuestion(running, pending.id);
-      else if (result.details.error) pending.answerSubmitted = false;
-    }
-    return result;
+    return submitRunningPiInput(running, rawMessage);
   }
   reconcilePendingQuestion(running);
 
@@ -2537,6 +2626,7 @@ async function launchSubagent(
     sessionFile: subagentSessionFile,
     launchScriptFile,
     control,
+    human: control && humanAccess(ctx.sessionManager, sessionId, control),
     activityFile,
     doneFile,
     interactive: effectiveInteractive,
@@ -2600,6 +2690,7 @@ function deliverPendingQuestion(running: RunningSubagent): void {
 
   running.pendingQuestion = {
     id: request.id,
+    text: request.question,
     answerSubmitted: false,
     confirmationPending: false,
     sawWaiting: running.activity?.phase === "waiting",
@@ -4044,6 +4135,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
             startTime,
             sessionFile: sessionPath,
             ...launch,
+            human: humanAccess(ctx.sessionManager, sessionId, launch.control),
             activityFile,
             interactive,
             statusState: createStatusState({
@@ -4133,7 +4225,18 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       },
     });
 
-  // /subagent command — spawn a subagent by name
+  pi.registerCommand("subagent-control", {
+    description: "List regular Pi runs or inspect, steer or answer a live run with a v1 JSON request",
+    handler: (args, ctx) => handleHumanCommand(pi, args, ctx),
+  });
+  // Pi splits commands at a literal space. Contain malformed separators
+  // rather than forwarding a mistyped control envelope to the parent model.
+  pi.on("input", (event) => {
+    if (event.source !== "extension" && /^\s*\/subagent-control(?:\s|\{|$)/.test(event.text)) {
+      return { action: "handled" };
+    }
+  });
+
   pi.registerCommand("subagent", {
     description: "Spawn a subagent: /subagent <agent> <task>",
     handler: async (args, ctx) => {
