@@ -804,3 +804,114 @@ Append mode saves one default before the role unless the flat Pi profile or Pi t
 - **Session evidence or selection reason:** Two real stdio SSH runs produced the expected synthetic call sequence.
 - **Expected future benefit:** Do not substitute cache preparation or simulated transport for lifecycle proof.
 - **Why this tier:** Repository-specific verification boundary.
+
+## Gamemaster checkpoint: 261227-1548-observe-and-steer-remote-or-sandboxed-subagents/03.03
+
+Date: 2026-12-30
+Dream log: [2026-12-30-1425-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md](../2026-12-30-1425-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md)
+Outcome: retained learning
+
+### SSH prerequisites
+
+- **Exact written text:**
+
+```markdown
+- tmux is the only pane backend. Local splits and private detached panes need the tmux executable. SSH also needs a trusted, noninteractive Linux login, compatible Node and Pi, tmux, `flock`, declared tools and a model known to target Pi. Only absent target credentials permit the same model to use an authorized parent account. SSH is not a sandbox (`docs/agent-definitions.md`, `pi-extension/subagents/ssh-loader.mjs`).
+```
+
+- **Destination and classification:** `wiki/overview.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/overview.md:15` "direct provider access on the target" - SSH no longer requires a local provider account for every run.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The combined SSH proof ran real Pi with and without target access.
+- **Expected future benefit:** Avoid requiring credential copies on trusted SSH destinations.
+- **Why this tier:** SSH runtime prerequisites.
+
+### Target authentication
+
+- **Exact written text:**
+
+```markdown
+Local extension order, path-based replay and pane completion rules on this page apply to local launches. SSH loads capability activation before runtime control. Before publishing the socket, require a known model matching any explicit selection, a healthy registry and exactly the selected built-ins plus `ask_question`. Use configured target access first. Relay only when `targetRoute` confirms absent access through both status and request authentication. An unresolved stored key can report `configured: false` with `source: stored`; never switch accounts on ambiguous status or provider failure. The owner submits the task only through the verified socket (`pi-extension/subagents/{inference,ssh-owner,subagent-runtime-control}.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/runtime-safety.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/runtime-safety.md:5` "configured target access" - Both routes must prove model identity, registry health and active tools before publishing control.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The SDK probe showed different configured flags for the same unresolved stored command across Pi versions.
+- **Expected future benefit:** Prevent accidental billing on the parent account.
+- **Why this tier:** SSH authentication boundary.
+
+### Parent provider authority
+
+- **Exact written text:**
+
+```markdown
+- **Authorize the relay on the parent.** Bind the effective selection to an exact provider and model, a unique short ID or, if omitted, the current parent model at authorization. Recheck grants before generation. Pass transcript data to the parent registry, never child endpoints, headers or authentication options. Preserve Pi retry and overflow classes without forwarding raw diagnostics (`pi-extension/subagents/{inference,inference-relay}.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/runtime-safety.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/runtime-safety.md:5` "an exact supplied model match" - The target model check does not grant use of the parent registry.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** Model mismatch, revoked grants and child option injection tests exercised the parent handler.
+- **Expected future benefit:** Keep provider authority and error handling separate from child-controlled data.
+- **Why this tier:** Specific to delegated inference.
+
+### Socket frame limits
+
+- **Exact written text:**
+
+```markdown
+- Each Pi socket connection carries one versioned command. Keep steers and answers within 64 KiB; only relay-enabled sockets accept inference polls up to 8 MiB. Match run and command IDs in the receipt. The child rejects duplicate input IDs without evicting earlier ones. Ordinary Pi steers report `submitted`; only an accepted answer reports `delivered`. A missing or mismatched receipt after writing is `unconfirmed`, not permission to retry (`pi-extension/subagents/pi-control.ts`, `test/integration/pi-control.test.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/messaging-and-resume.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/architecture/messaging-and-resume.md:6` "Each connection carries one versioned command of at most 64 KiB" - The original limit remains for input, not for the inference exchange.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The control server applies a separate byte limit before dispatching ordinary input.
+- **Expected future benefit:** Do not widen input privileges or truncate valid inference frames.
+- **Why this tier:** Private Pi socket protocol.
+
+### Inference receipts
+
+- **Exact written text:**
+
+```markdown
+- **Reconcile relay turns by channel epoch and serial.** Text previews cannot dispatch tools. During link loss, retain the final in memory until cumulative settlement or expiry. Cancellation affects only that stream. A replacement parent interrupts an outstanding turn rather than regenerating it. Only target Pi executes completed tool calls (`pi-extension/subagents/{inference,inference-relay,ssh-control}.ts`, `test/inference.test.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/messaging-and-resume.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/architecture/messaging-and-resume.md:7` "Reconnect by run, not by resending input." - A waiting generation also needs receipt reconciliation independent of input delivery.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** Lost receipt tests and the SSH proof showed one tool dispatch after reconnect and no replay after replacement.
+- **Expected future benefit:** Prevent duplicate provider work and repeated tool actions.
+- **Why this tier:** Specific to inference recovery.
+
+### Relay verification
+
+- **Exact written text:**
+
+```markdown
+| `node --test test/inference.test.ts` and `PI_OFFLINE=1 node test/integration/inference-auth.ts` | Check receipts and real SDK authentication separately in a clean environment. Use `A8_PI_ENTRY` for another SDK entry point. | For the approved isolated SSH lifecycle proof above, also set `APPROVED_A8_PROVIDER=synthetic` at target fixture startup and `APPROVED_A8_SSH=a7-fixture` on the local test. Check both accounts' call counts (`README.md`). |
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/development.md:25` "Check target call counts for replay" - The base lifecycle fixture exercises only direct access.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** The paired fixture exercised native retry, two concurrent streams and parent replacement.
+- **Expected future benefit:** Distinguish SDK coverage from actual SSH relay proof.
+- **Why this tier:** Repository-specific verification modes.
+
+### Bootstrap cache preconditions
+
+- **Exact written text:**
+
+```markdown
+- **Check cache state before interpreting SSH bootstrap counts.** The cold assertion assumes a fresh cache. A changed runtime can reuse verified files from older versions. Use `A6_WARM_RETRY=1` only when both requested bundles are already staged; zero transfers prove warm reuse, not a cold launch (`test/integration/ssh-bootstrap.ts`, `pi-extension/subagents/ssh-cache.mjs`).
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/development.md:24` "a disposable Linux account with fresh HOME" - A partially warm cache can reuse unchanged bytes even after the runtime changes.
+- **Admission basis:** `observed failure prevention`
+- **Session evidence or selection reason:** The cold assertion failed on incremental reuse; the confirmed warm retry sent no files.
+- **Expected future benefit:** Avoid misdiagnosing partial reuse as corruption or resetting a valid cache.
+- **Why this tier:** Specific to the bootstrap test.

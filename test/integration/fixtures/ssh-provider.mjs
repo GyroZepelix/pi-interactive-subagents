@@ -8,9 +8,13 @@ const home = process.env.HOME;
 if (home !== "/home/node" || process.env.APPROVED_A7_PROVIDER !== "synthetic") throw new Error("fixture only");
 const agent = join(home, ".pi/agent");
 mkdirSync(agent, { recursive: true, mode: 0o700 });
+const a8 = process.env.APPROVED_A8_PROVIDER === "synthetic";
+const target = (id, apiKey) => ({ api: "openai-completions", apiKey, baseUrl: "http://127.0.0.1:18473/v1", models: [{ id }] });
 writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: {
   fixture: { api: "openai-completions", apiKey: "synthetic-only", baseUrl: "http://127.0.0.1:18473/v1",
     models: [{ id: "synthetic" }] },
+  ...(a8 && { relay: target("stream"), missing: target("unavailable"),
+    broken: target("invalid", "invalid-only"), quota: target("exhausted", "quota-only") }),
 } }), { flag: "wx", mode: 0o600 });
 writeFileSync(join(agent, "APPEND_SYSTEM.md"), "AMBIENT-MUST-NOT-APPEAR", { flag: "wx" });
 const label = text => appendFileSync(join(home, "a7-calls"), text + "\n");
@@ -18,6 +22,13 @@ createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
   const { model, messages, tools } = JSON.parse(body);
+  if (a8 && (model === "invalid" || model === "exhausted")) {
+    const bad = model === "invalid";
+    label(req.headers.authorization === "Bearer " + (bad ? "invalid-only" : "quota-only") ? model : "wrong-account");
+    res.writeHead(bad ? 401 : 402, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: { message: (bad ? "invalid" : "quota exceeded") + " TARGET-DIAGNOSTIC" } }));
+    return;
+  }
   const last = messages.at(-1);
   const text = JSON.stringify(last.content);
   const system = JSON.stringify(messages[0]);

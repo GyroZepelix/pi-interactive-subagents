@@ -4,7 +4,7 @@ Plan: `../plan.md`
 Mode: sliced
 Assurance: high - remote inference uses provider authority, guest isolation protects personal files and credentials, and autonomous deletion can lose unexported work.
 Review tier: high - scoped checks and focused review per slice; separate Standards and Spec reviews at each segment boundary, expanded to whole-plan scope at the final gate.
-Current: `03.03`
+Current: `04.01`
 Expected implementation sessions: 12
 Implementation starting checkpoint: `439843f47b6671059ca971a16a015a0707558964`
 
@@ -123,7 +123,7 @@ Boundary 03.01 -> 03.02: Concurrent launches and cache updates must not invalida
 
 Boundary 03.02 -> 03.03: Establish direct execution and interruption behavior before multiplexing inference traffic.
 
-- [ ] 03.03: Relay inference only when remote credentials are absent (packet: `./03-03-inference-relay.md`)
+- [x] 03.03: Relay inference only when remote credentials are absent (packet: `./03-03-inference-relay.md`)
 
 Boundary 03.03 -> 04.01: Separate account choice, billing and duplicate-delivery failures from guest execution.
 

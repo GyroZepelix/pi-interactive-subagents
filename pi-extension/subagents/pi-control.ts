@@ -3,12 +3,14 @@
 import { chmodSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
+import type { Request, Update } from "./inference.ts";
 import { isQuestionId } from "./question-protocol.ts";
 import {
   listenPath, publishPiOwner, releasePiBinding, verifiedEndpoint, type PiBinding,
 } from "./pi-control-binding.ts";
 
 export const MAX_CONTROL_BYTES = 64 * 1024;
+export const MAX_INFERENCE_BYTES = 8 * 1024 * 1024;
 const TIMEOUT_MS = 2500;
 export type PiInput = { type: "steer"; text: string } | { type: "answer"; questionId: string; text: string };
 type Command = PiInput & { version: 1; run: string; id: string };
@@ -22,7 +24,7 @@ function validCommand(value: any, run: string): value is Command {
       (value.type === "answer" && isQuestionId(value.questionId) && Object.keys(value).length === 6));
 }
 
-function readFrame(socket: Socket, limit: number, done: (value: any) => void): void {
+function readFrame(socket: Socket, limit: number, done: (value: any, bytes: number) => void): void {
   let length = 0;
   const chunks: Buffer[] = [];
   socket.on("data", (chunk: Buffer) => {
@@ -33,7 +35,7 @@ function readFrame(socket: Socket, limit: number, done: (value: any) => void): v
   socket.once("end", () => {
     if (socket.destroyed || length > limit) return;
     try {
-      done(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))));
+      done(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))), length);
     } catch {
       socket.destroy();
     }
@@ -42,6 +44,7 @@ function readFrame(socket: Socket, limit: number, done: (value: any) => void): v
 
 export async function servePiControl(
   binding: PiBinding, sessionId: string, dispatch: (input: PiInput) => Receipt,
+  inference?: (update: Update) => Request,
 ): Promise<(terminal?: boolean) => void> {
   const path = listenPath(binding);
   const seen = new Set<string>();
@@ -53,8 +56,16 @@ export async function servePiControl(
     const timer = setTimeout(() => socket.destroy(), TIMEOUT_MS);
     socket.on("error", () => socket.destroy());
     socket.on("close", () => { clearTimeout(timer); clients.delete(socket); });
-    readFrame(socket, MAX_CONTROL_BYTES, (cmd) => {
-      if (closed || !validCommand(cmd, binding.run) || verifiedEndpoint(binding) !== path) return socket.destroy();
+    readFrame(socket, inference ? MAX_INFERENCE_BYTES : MAX_CONTROL_BYTES, (cmd, bytes) => {
+      if (closed || verifiedEndpoint(binding) !== path) return socket.destroy();
+      if (inference && cmd?.type === "inference" && cmd.version === 1 && cmd.run === binding.run && isQuestionId(cmd.id)) {
+        try {
+          const request = inference(cmd.update);
+          socket.end(JSON.stringify({ version: 1, id: cmd.id, run: binding.run, request }));
+        } catch { socket.destroy(); }
+        return;
+      }
+      if (bytes > MAX_CONTROL_BYTES || !validCommand(cmd, binding.run)) return socket.destroy();
       let status: Receipt = "rejected";
       // Do not evict even a failed dispatch: a late duplicate must never run.
       if (!seen.has(cmd.id) && seen.size < 16384) {
@@ -90,6 +101,29 @@ export async function servePiControl(
     server.close();
     throw error;
   }
+}
+
+// Inference polls are idempotent by generation, not user input receipts.
+// They use the same verified owner, socket and per-exchange run fencing.
+export async function pollInference(binding: PiBinding, update: Update): Promise<Request> {
+  const path = verifiedEndpoint(binding);
+  const id = randomUUID();
+  return new Promise((resolve, reject) => {
+    const socket = createConnection({ path });
+    const timer = setTimeout(() => socket.destroy(), TIMEOUT_MS);
+    socket.on("error", () => socket.destroy());
+    socket.once("close", () => { clearTimeout(timer); reject(new Error("Inference unavailable")); });
+    socket.once("connect", () => {
+      try {
+        if (verifiedEndpoint(binding) !== path) return socket.destroy();
+        socket.end(JSON.stringify({ type: "inference", version: 1, run: binding.run, id, update }));
+      } catch { socket.destroy(); }
+    });
+    readFrame(socket, MAX_INFERENCE_BYTES, reply => {
+      if (reply?.version === 1 && reply.run === binding.run && reply.id === id && reply.request) resolve(reply.request);
+      else socket.destroy();
+    });
+  });
 }
 
 export async function sendPiControl(

@@ -276,7 +276,7 @@ subagent({ agent: "implementer", name: "dark-mode", task: "Implement the toggle"
 | `cwd` | No | Non-empty working-directory override, trimmed and resolved from the active context when relative |
 | `profileFrom` | No | Canonical trusted project root for flat Pi profiles, also accepted by `subagents_list` |
 
-See [alternate catalogs](docs/agent-definitions.md#alternate-catalogs-and-destination-preflight) for source prompt selection and nested grants. For a flat Pi role, `host` selects a [configured SSH destination](docs/agent-definitions.md#ssh-bootstrap-and-control) with direct target inference. `workspace` and sandbox execution remain unavailable. There is no local fallback.
+See [alternate catalogs](docs/agent-definitions.md#alternate-catalogs-and-destination-preflight) for source prompt selection and nested grants. For a flat Pi role, `host` selects a [configured SSH destination](docs/agent-definitions.md#ssh-bootstrap-and-control) with target-first inference. Only absent credentials allow the same model to use the parent account. `workspace` and sandbox execution remain unavailable. There is no local fallback.
 
 Spawn errors identify invalid profile files and explain where to create global or project profiles when none are available.
 
@@ -378,7 +378,8 @@ npm test
 node --test --test-concurrency=1 test/integration/mcp-capability.test.ts
 node --test test/integration/pi-control.test.ts
 node --test test/integration/human-control.test.ts  # tmux, Python 3 PTY, offline Pi CLI
-node --test test/ssh-bootstrap.test.ts test/ssh-control.test.ts  # simulated transport, Python 3, no SSH access
+node --test test/ssh-bootstrap.test.ts test/ssh-control.test.ts test/inference.test.ts  # simulated transport, Python 3, no SSH access
+PI_OFFLINE=1 node test/integration/inference-auth.ts  # isolated synthetic SDK auth, use a clean environment
 npm pack --dry-run --json
 git diff --check
 ```
@@ -418,6 +419,15 @@ The test interrupts its SSH connections, expires a child and resumes its
 session. Check the target's `~/a7-calls` for exactly one initial turn, two
 question/answer pairs, one expired question and one continuation. Dispose
 of the entire fixture including test login keys after verification.
+
+For the combined direct and relay proof, also set
+`APPROVED_A8_PROVIDER=synthetic` **when starting the target fixture** and
+`APPROVED_A8_SSH=a7-fixture` on the same local lifecycle command. The
+extension provider runs only in the disposable RPC parent. Check for one
+additional `invalid` and one `exhausted` target call, no other target calls
+and no synthetic parent credentials in the target session or cache. This
+test also cancels a child, disconnects during inference and replaces the
+parent. Apply the same approval, login isolation and disposal rules.
 
 ## Upstream tracking
 

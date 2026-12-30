@@ -17,6 +17,7 @@ import { Type } from "typebox";
 import { writeFileSync } from "node:fs";
 import { canonicalSession, CONTROL_RUNTIME_ENV, lookupPiBinding } from "./pi-control-binding.ts";
 import { servePiControl } from "./pi-control.ts";
+import { installRelay, safeFailure, targetRoute } from "./inference.ts";
 import { createSubagentActivityRecorder } from "./activity.ts";
 import { SUBAGENT_MODEL_CHAIN_ENV } from "./subagent-protocol.ts";
 import {
@@ -243,24 +244,26 @@ export default function (pi: ExtensionAPI) {
     denied = parseDeniedTools(deniedToolsValue);
     renderWidget(ctx, null);
     if (runtime === undefined) return;
-    const selected = process.env.PI_SUBAGENT_DIRECT;
-    if (selected !== undefined) {
-      // Pi can resolve patterns or substitute a default on restore. Do not
-      // submit the remote task unless the exact requested model and tool
-      // surface are present and the target reports configured access.
-      const model = ctx.model;
-      const expected = [...parseDeniedTools(process.env.PI_SUBAGENT_BUILTIN_TOOLS), "ask_question"].sort();
-      if (!model || (selected && selected !== model.id && selected !== model.provider + "/" + model.id) ||
-          ctx.modelRegistry.getError() || !ctx.modelRegistry.hasConfiguredAuth(model) ||
-          JSON.stringify(pi.getActiveTools().sort()) !== JSON.stringify(expected)) {
-        ctx.shutdown();
-        return;
-      }
-    }
     const binding = sessionFile && lookupPiBinding(sessionFile, runtime);
     const file = ctx.sessionManager.getSessionFile();
     if (!binding || binding.run !== run || !file || canonicalSession(file) !== binding.session) {
       throw new Error("Cannot bind Pi control to this session");
+    }
+    const selected = process.env.PI_SUBAGENT_DIRECT;
+    let inference: ReturnType<typeof installRelay> | undefined;
+    if (selected !== undefined) {
+      try {
+        const model = ctx.model;
+        const expected = [...parseDeniedTools(process.env.PI_SUBAGENT_BUILTIN_TOOLS), "ask_question"].sort();
+        if (!model || JSON.stringify(pi.getActiveTools().sort()) !== JSON.stringify(expected)) throw new Error();
+        const route = await targetRoute(ctx.modelRegistry, model, selected);
+        if (!route) throw new Error();
+        if (route === "relay") inference = installRelay(ctx.modelRegistry, model);
+        writeFileSync(`${sessionFile}.route-${run}`, JSON.stringify(route), { flag: "wx", mode: 0o600 });
+      } catch {
+        ctx.shutdown();
+        return;
+      }
     }
     const sessionId = ctx.sessionManager.getSessionId();
     stopControl = await servePiControl(binding, sessionId, (input) => {
@@ -273,7 +276,7 @@ export default function (pi: ExtensionAPI) {
       // queue consumption, provider success or a completed generation.
       pi.sendUserMessage(input.text, { deliverAs: "steer", expandPromptTemplates: false });
       return "submitted";
-    });
+    }, inference);
   });
 
   pi.on("input", (event) => {
@@ -347,7 +350,7 @@ export default function (pi: ExtensionAPI) {
           `${sessionFile}.exit`,
           JSON.stringify({
             type: "error",
-            errorMessage: errorInfo.errorMessage,
+            errorMessage: process.env.PI_SUBAGENT_DIRECT === undefined ? errorInfo.errorMessage : "Target inference failed",
             stopReason: errorInfo.stopReason,
           }),
         );
@@ -378,6 +381,15 @@ export default function (pi: ExtensionAPI) {
   pi.on("after_provider_response", () => {
     recorder.afterProviderResponse();
   });
+
+  if (runtime !== undefined && process.env.PI_SUBAGENT_DIRECT !== undefined) {
+    // Sanitize native target errors before Pi persists or renders them too.
+    pi.on("message_end", ({ message }) => {
+      if (message.role === "assistant" && (message.stopReason === "error" || message.stopReason === "aborted")) {
+        return { message: safeFailure(message) };
+      }
+    });
+  }
 
   pi.on("message_update", (event) => {
     recorder.messageUpdate((event as any).assistantMessageEvent?.type);

@@ -12,7 +12,7 @@ The repository ships an ESM Pi package whose registered extension entry point is
 
 - TypeScript is executed directly by Pi/Node; local imports retain `.ts` extensions (`package.json`, `pi-extension/subagents/*.ts`).
 - Runtime APIs require Pi 1.0+ through `@earendil-works/pi-coding-agent` and `@earendil-works/pi-tui` (`>=1.0.0` peer ranges; `typebox` peer range stays wildcard), with the lockfile currently resolving Pi 1.1.x (`package.json`, `package-lock.json`, `README.md`).
-- tmux is the only pane backend. Local splits and private detached panes need the tmux executable. SSH also needs a trusted, noninteractive Linux login, compatible Node and Pi, tmux, `flock`, declared tools and direct provider access on the target. An SSH account is not a sandbox (`docs/agent-definitions.md`, `pi-extension/subagents/ssh-loader.mjs`).
+- tmux is the only pane backend. Local splits and private detached panes need the tmux executable. SSH also needs a trusted, noninteractive Linux login, compatible Node and Pi, tmux, `flock`, declared tools and a model known to target Pi. Only absent target credentials permit the same model to use an authorized parent account. SSH is not a sandbox (`docs/agent-definitions.md`, `pi-extension/subagents/ssh-loader.mjs`).
 - Durable state stays in Pi session and artifact directories, not a project database. Regular Pi also claims `<session>.control` beside the session and uses private runtime storage for its socket and owner record, with a short per-user fallback when `XDG_RUNTIME_DIR` is absent or too long (`pi-extension/subagents/session.ts`, `pi-extension/subagents/pi-control-binding.ts`).
 
 ## Repository boundaries

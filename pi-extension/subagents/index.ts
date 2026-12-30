@@ -2,6 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { authorizedCatalog, childProjectTrusted, fingerprint, type ActiveSource, type Authority, type Caller } from "./authority.ts";
 import { portablePolicy, portableSkills } from "./portable.ts";
 import { stageSshAssets } from "./ssh-bootstrap.ts";
+import { bindInference } from "./inference-relay.ts";
 import { SshControl, viewer, type Snapshot } from "./ssh-control.ts";
 import { DEFAULT_GRACE_SECONDS } from "./ssh-owner.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -1504,15 +1505,18 @@ function watchSsh(pi: ExtensionAPI, running: RunningSubagent, first?: Snapshot) 
     const exitCode = result?.code ?? 1;
     const errorMessage = !result ? "SSH control lost. Liveness is unknown. Do not retry automatically."
       : result.expired ? "SSH grace expired. The child stopped and its session was preserved."
-      : result.code ? "Target Pi failed. Check the selected model, target access and runtime." : undefined;
+      : result.code ? control.route === "relay" ? "Parent inference failed or was interrupted. Check the selected model and parent access."
+      : "Target Pi failed. Check the selected model, target access and runtime." : undefined;
     const elapsed = Math.floor((Date.now() - running.startTime) / 1000);
     const details = {
       name: running.name, task: running.task, agent: running.agent, sessionId: control.saved.sessionId,
-      harness: "pi", host: control.saved.host, route: "direct", elapsed, exitCode, errorMessage,
+      harness: "pi", host: control.saved.host, route: control.route === "pending" ? "unavailable" : control.route, elapsed, exitCode, errorMessage,
     };
     deliverSubagentMessage(pi, {
       customType: "subagent_result", display: true, details,
-      content: resolveResultPresentation({ ...details, summary: result?.summary ?? "" }, running.name),
+      content: `SSH inference: ${details.route}. ` + (errorMessage
+        ? `Sub-agent "${running.name}" failed. ${errorMessage}`
+        : resolveResultPresentation({ ...details, summary: result?.summary ?? "" }, running.name)),
     }, { triggerTurn: true, deliverAs: "steer" });
   });
 }
@@ -1571,6 +1575,7 @@ async function runSsh(pi: ExtensionAPI, ctx: ExtensionContext, params: PortableR
     await verify();
     const control = new SshControl(entry, target.graceSeconds ?? DEFAULT_GRACE_SECONDS, signal, assets,
       async () => stage(await verify(), endpoint));
+    control.inference = bindInference(ctx, launch.model, launch.thinking, verify, signal, control.grace);
     const { live, first } = await control.start({
       agent: launch.agent, name, prompt: launch.prompt, model: launch.model, thinking: launch.thinking, cwd: launch.cwd,
       lineage: launch.sessionMode === "lineage-only" ? parentId : null, autoExit: saved ? true : launch.autoExit,
@@ -1595,9 +1600,9 @@ async function runSsh(pi: ExtensionAPI, ctx: ExtensionContext, params: PortableR
     watchSsh(pi, running, first);
     if (live) return submitRunningPiInput(running, params.task);
     return {
-      content: [{ type: "text" as const, text: `Sub-agent "${name}" started on ${params.host} (direct target inference). Results will be delivered automatically. ` +
+      content: [{ type: "text" as const, text: `Sub-agent "${name}" started on ${params.host} (checking target access). Results will be delivered automatically. ` +
         (running.surface ? "" : "Terminal viewer unavailable. ") + launch.diagnostics.join(" ") }],
-      details: { id, name, agent: launch.agent, harness: "pi", status: "started", host: params.host, route: "direct" },
+      details: { id, name, agent: launch.agent, harness: "pi", status: "started", host: params.host, route: control.route },
     };
   } catch (error) {
     const message = error instanceof Error && /^Missing or incompatible target prerequisite: \w+$/.test(error.message)
@@ -2098,6 +2103,7 @@ function describeHumanRun(running: RunningSubagent) {
   const pending = running.pendingQuestion;
   return {
     name: running.name, run: running.id, state: classifyStatus(running.statusState, Date.now()).kind,
+    ...(running.ssh && { route: running.ssh.control.route }),
     ...(activity && { activity: {
       sequence: activity.sequence, updatedAt: activity.updatedAt, phase: activity.phase,
       event: activity.latestEvent, scope: activity.activeScope,

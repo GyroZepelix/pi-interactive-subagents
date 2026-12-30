@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { humanAccess, readTranscript } from "./human-control.ts";
 import { lookupPiBinding, verifiedPiOwner } from "./pi-control-binding.ts";
-import { sendPiControl } from "./pi-control.ts";
+import { pollInference, sendPiControl } from "./pi-control.ts";
 import { readSubagentActivityFile } from "./activity.ts";
 import { getSessionId } from "./session-header.ts";
 import { isQuestionId as uuid, questionRequestPath, readQuestionRequest } from "./question-protocol.ts";
@@ -114,7 +114,10 @@ export async function serve({ data, runtime, skills, first, read, send }: {
   let cmd = first;
   for (;;) {
     check(uuid(cmd.id) && (cmd === first || cmd.run === run));
-    const reply = (value: object) => send({ version: 1, id: cmd.id, sessionId, run, ...value });
+    const marker = `${session}.route-${run}`;
+    const route = existsSync(marker) ? load(marker) : undefined;
+    check(route === undefined || route === "direct" || route === "relay");
+    const reply = (value: object) => send({ version: 1, id: cmd.id, sessionId, run, route, ...value });
     check(sessionIdentity(session) === state.file && getSessionId(session) === sessionId);
     const exit = exitFor(run);
     if (exit) {
@@ -142,7 +145,9 @@ export async function serve({ data, runtime, skills, first, read, send }: {
       publish(join(dir, "link"), { run, until });
       const activity = readSubagentActivityFile(join(dir, "activity"), run);
       const question = activity.ok && readQuestionRequest(questionRequestPath(session));
-      reply({ launched: !!launch, activity, question: question && question.name === state.name &&
+      const inference = route === "relay" && access && cmd.op === "poll"
+        ? await pollInference(access.binding, cmd.inference) : undefined;
+      reply({ launched: !!launch, activity, inference, question: question && question.name === state.name &&
         question.agent === state.agent ? question : null });
     } else {
       check(access && owner);

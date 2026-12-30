@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
-import { createInterface } from "node:readline";
+import { MAX_CONTROL_BYTES, MAX_INFERENCE_BYTES } from "./pi-control.ts";
 import { isQuestionId } from "./question-protocol.ts";
 import { isAlias } from "./destinations.ts";
 import type { Asset } from "./portable.ts";
@@ -14,7 +14,7 @@ const runtimeFiles = [
   "ssh-cache.mjs", "subagent-runtime-control.ts", "subagent-capability-activation.ts",
   "activity.ts", "mcp-config.ts", "pi-control-binding.ts", "pi-control.ts",
   "question-protocol.ts", "session-header.ts", "subagent-protocol.ts",
-  "human-control.ts", "ssh-target.ts", "ssh-owner.ts",
+  "human-control.ts", "ssh-target.ts", "ssh-owner.ts", "inference.ts",
 ];
 const prerequisites = new Map([["grep", "rg"], ["find", "fd"], ["powershell", "pwsh"], ["bash", "bash"]]);
 const hash = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
@@ -27,6 +27,28 @@ export const sshOptions = [
 export function bootstrapCommand() {
   const loader = readFileSync(new URL("./ssh-loader.mjs", import.meta.url), "utf8");
   return `exec node --input-type=module -e ${shellEscape(loader)}`;
+}
+
+// Bound a reply before JSON parsing, including an unterminated line from a
+// faulty helper. At most one poll is in flight on each SSH connection.
+async function* replies(output: AsyncIterable<Buffer>) {
+  let chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of output) {
+    let start = 0;
+    while (start < chunk.length) {
+      const end = chunk.indexOf(10, start);
+      const slice = chunk.subarray(start, end === -1 ? chunk.length : end);
+      length += slice.length;
+      if (length > MAX_INFERENCE_BYTES + 2 * MAX_CONTROL_BYTES) throw new Error("Oversized SSH reply");
+      chunks.push(slice);
+      if (end === -1) break;
+      yield new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+      chunks = [];
+      length = 0;
+      start = end + 1;
+    }
+  }
 }
 
 /** Only pass material captured together at the authorized resolution boundary.
@@ -60,7 +82,7 @@ export async function stageSshAssets(
   const timeout = setTimeout(stop, 60_000);
   signal?.addEventListener("abort", stop, { once: true });
   ssh.stdin.on("error", stop);
-  const input = createInterface({ input: ssh.stdout })[Symbol.asyncIterator]();
+  const input = replies(ssh.stdout);
   const send = (value: unknown) => ssh.stdin.write(JSON.stringify(value) + "\n");
   const fail = () => new Error("SSH bootstrap failed: check noninteractive SSH, Linux, Node, prerequisites and private cache");
   const receive = async () => {

@@ -302,7 +302,7 @@ Each task is a segment. Its packets describe the work for individual sessions.
   - Expected areas: Parent registration, runtime control, protocol, profiles, configuration and SDK tests.
   - Acceptance: A regular local Pi child is observable and controllable independently of the editor. Existing clients work. Only authorized portable launches resolve.
   - Verification: A3-A5, including live local presentation and denied launches.
-- [ ] T03: Deliver SSH execution and inference
+- [x] T03: Deliver SSH execution and inference
   - Depends on: T02. Prepare target assets, supervise a remote terminal and add fallback using the authenticated bridge.
   - Expected areas: SSH transport, cache, registry, provider and stream handling, controlled two-endpoint fixtures.
   - Acceptance: The same controls work on a configured SSH target without manual bridge installation. Correct provider selection, expiry and explicit resume are verified.

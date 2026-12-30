@@ -60,7 +60,81 @@ Focused Current review plus separate Standards and Spec reviews over T03. Prove 
 
 ## Attempt log
 
-No attempts recorded.
+### 2026-12-30 13:23 UTC - A8 and integrated T03 passed
+
+- Started at `a552e080991befcd24834e341a664e38cbaf4986`. Verified T03
+  base `e5d5838f46402bd5a598ba3cac6b3ee0a60b51c4` is an ancestor.
+  Index clean, unrelated `spec/backlog.md` preserved. No dependencies
+  or production settings changed.
+- Under `pi-extension/subagents/` added `inference.ts` (target adapter)
+  and `inference-relay.ts` (parent); changed `index.ts`, `pi-control.ts`,
+  `ssh-{bootstrap,control,target}.ts` and `subagent-runtime-control.ts`.
+  Updated `README.md`, `docs/agent-definitions.md`, `test/{test,ssh-bootstrap.test}.ts`,
+  `test/integration/{ssh-bootstrap,ssh-lifecycle}.ts` and `fixtures/ssh-provider.mjs`.
+  Added `test/inference.test.ts`, `test/integration/inference-auth.ts`
+  and `test/integration/fixtures/ssh-relay.ts`.
+- One registry-backed handler over existing SSH and private Pi controls.
+  Recheck grants and bind the exact effective model; per parent clarification
+  require a unique short ID or, when omitted, match the parent's selected
+  model at authorization. Target access first, no switch on provider errors.
+  Per-channel epochs, monotonic generation/settlement receipts, bounded
+  text previews and one retained final. Only Pi on the target runs tools.
+  No payload journal. Retry/overflow classes preserved without raw errors.
+- Isolated HOME, TMPDIR, TMUX_TMPDIR, XDG_RUNTIME_DIR, UTF-8, SHELL=/bin/bash,
+  no inherited child restrictions. macOS arm64 Node 26.15.1, Pi 1.1.0.
+  - `npm test`: 356/356. `node --test test/{inference,ssh-bootstrap,ssh-control}.test.ts`:
+    15/15 including isolated cold cache, authorization, spoofing,
+    cancellation, partial calls, dropped receipts, expiry and restart.
+    First two relay assertions exposed undefined optional fields in the
+    in-process fake; fixed the fake to exercise JSON wire encoding.
+  - `node --test test/integration/{pi-control,human-control}.test.ts` 6/6;
+    `node --test --test-concurrency=1 test/integration/mcp-capability.test.ts` 4/4.
+    `node --test test/integration/tmux-surface.test.ts` in disposable
+    attached Python PTY 17/17 and `env -u TMUX -u TMUX_PANE` detached 5/5.
+  - `npm pack --dry-run --json`: 40 allowed files. Changed JS/TS
+    `node --check`, Markdown fences, diff checks and spec validation passed.
+- `PI_OFFLINE=1 node test/integration/inference-auth.ts` against locked
+  1.1.0, installed 1.10.0 SDK via A8_PI_ENTRY (read-only), and disposable
+  Linux 1.0.0 minimum. All completed an SDK request through the absent
+  adapter. All denied unresolved stored commands (configured true on
+  1.0/1.1 vs false on 1.10, source stored on all) and missing key variables.
+  Configured, invalid and failing configured commands stayed direct.
+- Approved disposable Linux arm64 Docker, cached Node 24.23.0 bookworm-slim,
+  tmux 3.3a, flock 2.38.1, locked Pi 1.1.0, no installed bridge.
+  Manifest-only npm ci and isolated minimum install without scripts.
+  Fresh key and pinned OpenSSH stdio login as node. No networks, mounts,
+  ports or forwarding during tests. Synthetic target loopback and parent
+  extension providers only. No live model or external host.
+  - `APPROVED_A6_SSH=a6-fixture node test/integration/ssh-bootstrap.ts`
+    cold 19/0 (8 calls). After hardening, the cold-only assertion failed
+    on a partially warm target (9/0, 3 calls): existing verified runtime
+    bytes were reused. Approved `A6_WARM_RETRY=1` rerun 0/0 (8 calls).
+    Both complete runs denied missing pwsh, loaded offline controls, sent
+    one changed skill, preserved lazy reads and reclaimed obsolete versions.
+  - `APPROVED_A7_SSH=a7-fixture APPROVED_A8_SSH=a7-fixture A7_CONFIG=<pinned-temp-config> node test/integration/ssh-lifecycle.ts`
+    passed twice (30 connections each). Real terminal draft, RPC steer,
+    correlated question, offline completion, one resume winner, grace
+    expiry and explicit continuation. Two independent previews; cancel
+    one, finish the other offline and answer one tool after reconnect.
+    Direct initial, two question/answer pairs, expired question and resumed
+    turn, plus invalid and exhausted once each, per run. No parent call
+    on these failures or missing parent. One native retry. Replacement
+    parent did not scan or regenerate; explicit new input ran once.
+    No parent sentinel or diagnostic on target. First run's two native
+    error sessions retained synthetic target diagnostics locally. Added
+    message-end sanitization; combined marker file count stayed at two
+    across the second proof.
+  - Verified removal of the exact approved test container and owned
+    temporary root, including key, settings, test logs and review diffs.
+- Independent Focused 03.03 PASS, Standards T03 PASS, Spec T03 PASS,
+  zero review retries. No blockers. Spec noted the intentionally pending
+  progress update. Reviewers inspected source and reused the above checks.
+  Compared full scoped diffs byte-for-byte before progress edits: HEAD
+  (18 paths), T03 base (49 paths), both including untracked files via
+  `--no-index`, excluding protected backlog.
+- No backlog or glossary candidates. Other distributions, SDK versions
+  and live accounts unverified. Stop for a user-controlled Git checkpoint
+  before a fresh 04.01 invocation.
 
 ## Completion and handoff
 

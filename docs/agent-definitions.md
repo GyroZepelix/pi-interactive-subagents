@@ -79,12 +79,30 @@ For example, `subagent({agent: "reader", host: "lab", task: "Inspect this projec
 runs in the target directory (default: login home; relative paths resolve
 there). The source role does not change. Use only a **trusted account**:
 SSH is not a sandbox. The target receives the task, role, selected skills
-and resolved append text. Only direct inference is supported here. The
-target must have its own configured provider for the selected model. Prefer
-an exact `provider/model-id`; patterns and unavailable models can fail
-closed. No parent credentials or conversation are sent. Remote children
-cannot load a spawning extension: roles requesting nested delegation are
-refused, not silently stripped of tools.
+and resolved append text. Remote children cannot load a spawning extension:
+roles requesting nested delegation are refused, not silently stripped of tools.
+
+**Account and cost:** target access wins. Only when target Pi knows the
+selected model and reports absent access can the child use the parent's
+provider and incur charges there. Missing models, unresolved stored keys,
+ambiguous status, bad credentials, quota, throttling and outages never
+cause a switch. There is no account override. Use an exact
+`provider/model-id`. An explicit spawn model takes precedence over the role;
+a short ID must resolve uniquely on the parent for relay. With neither,
+target selection stays native; only a match to the parent's current model
+at authorization can relay. Launch can report `pending`; check
+`/subagent-control` list/read or the result for `direct` or `relay`.
+
+The same SSH channel carries bounded inference polls. Child prompts, tools
+and tool results can pass through the parent's provider runtime, not its
+conversation. No upstream keys or OAuth state move. The parent chooses its
+own endpoint and request options. Only the child executes completed tool
+calls. Requests and finals are limited to 8 MiB including framing; live text
+previews are capped at 65536 characters and may skip intermediate updates.
+A link outage can delay cancellation. While endpoints survive, the parent
+retains a final in memory until receipt or grace expiry. Process loss can
+interrupt a generation, not authorize replay. Pi owns retry and settlement;
+use explicit continuation after interruption.
 
 Preparation rechecks the caller, role, target and saved grants before using
 `connection` as an OpenSSH alias. It needs a trusted, noninteractive Linux

@@ -2,7 +2,9 @@
 
 ## Tool and extension isolation
 
-Local extension order, path-based replay and pane completion rules on this page apply to local launches. SSH loads capability activation before runtime control. Before publishing the socket, the direct child requires an exact supplied model match, a healthy registry, configured target access and exactly the selected built-ins plus `ask_question`. The owner submits the task only through that verified socket (`pi-extension/subagents/{ssh-target,ssh-owner,subagent-runtime-control}.ts`).
+Local extension order, path-based replay and pane completion rules on this page apply to local launches. SSH loads capability activation before runtime control. Before publishing the socket, require a known model matching any explicit selection, a healthy registry and exactly the selected built-ins plus `ask_question`. Use configured target access first. Relay only when `targetRoute` confirms absent access through both status and request authentication. An unresolved stored key can report `configured: false` with `source: stored`; never switch accounts on ambiguous status or provider failure. The owner submits the task only through the verified socket (`pi-extension/subagents/{inference,ssh-owner,subagent-runtime-control}.ts`).
+
+- **Authorize the relay on the parent.** Bind the effective selection to an exact provider and model, a unique short ID or, if omitted, the current parent model at authorization. Recheck grants before generation. Pass transcript data to the parent registry, never child endpoints, headers or authentication options. Preserve Pi retry and overflow classes without forwarding raw diagnostics (`pi-extension/subagents/{inference,inference-relay}.ts`).
 
 New named Pi profile launches use `--no-extensions --no-builtin-tools` and do not use strict `--tools`. Explicit extension order is runtime control first, optional spawning control second, required built-in codemode/tool-search support, protected filtered MCP control when granted, canonical profile extensions in resolved order, and tool-free capability activation last (`pi-extension/subagents/index.ts`).
 

@@ -10,11 +10,13 @@ import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 
 assert.equal(process.env.APPROVED_A7_SSH, "a7-fixture");
+const extended = process.env.APPROVED_A8_SSH === "a7-fixture";
 const config = process.env.A7_CONFIG!;
 assert.ok(config?.startsWith("/tmp/") && existsSync(config));
 const root = mkdtempSync("/tmp/a7-rpc-");
 const cli = resolve(import.meta.dirname, "../../node_modules/.bin/pi");
 const fixture = join(import.meta.dirname, "fixtures/ssh-client.ts");
+const relay = join(import.meta.dirname, "fixtures/ssh-relay.ts");
 const env = { HOME: root, TMPDIR: root, TMUX_TMPDIR: root, XDG_RUNTIME_DIR: root, SHELL: "/bin/bash",
   PATH: `${root}:${process.env.PATH}`, LC_ALL: "en_US.UTF-8", TERM: "xterm-256color", PI_OFFLINE: "1",
   PI_CODING_AGENT_DIR: join(root, "agent") };
@@ -40,12 +42,15 @@ async function until<T>(probe: () => T | Promise<T>, phase: string) {
     if (result) return result;
     await delay(100);
   } while (Date.now() < end);
-  throw new Error(JSON.stringify({ phase, connections: connections(), events: events().slice(-3), viewer: screen().includes("synthetic") }));
+  throw new Error(JSON.stringify({ phase, connections: connections(), results: messages("result").map(e => {
+    const { name, route, exitCode } = e.message.details;
+    return { name, route, exitCode };
+  }), calls: log("provider") }));
 }
 async function start() {
   const n = events().filter(e => e.ready).length;
   replies = [];
-  parent = spawn(cli, ["--mode", "rpc", "--session", session, "-ne", "--no-mcp", "--no-skills", "--no-builtin-tools", "-e", fixture], options);
+  parent = spawn(cli, ["--mode", "rpc", "--session", session, "-ne", "--no-mcp", "--no-skills", "--no-builtin-tools", "-e", fixture, ...(extended ? ["-e", relay] : [])], options);
   createInterface({ input: parent.stdout! }).on("line", line => replies.push(JSON.parse(line)));
   parent.stderr!.resume();
   await until(() => events().filter(e => e.ready).length > n, "parent ready");
@@ -86,10 +91,70 @@ async function interrupt(action?: () => Promise<void>) {
   } finally { unlinkSync(file("blocked")); unlinkSync(file("lost")); }
   await until(() => connections() > n, "replacement SSH");
 }
+async function proveRelay() {
+  const calls = () => log("provider");
+  const result = (name: string) => until(() => messages("result").find(e => e.message.details.name === name)?.message, name);
+  const launch = async (name: string, model = "relay/stream") => {
+    const [opened] = await tool({ name, host: "lab", agent: "relay", task: name + "-a8", model });
+    assert.equal(opened.status, "started");
+    return opened.id;
+  };
+  const pane = async (text: string) => until(() => {
+    try {
+      return mux("list-panes", "-a", "-F", "#{pane_id}").split("\n")
+        .find(id => mux("capture-pane", "-p", "-J", "-t", id).includes(text));
+    } catch { return undefined; }
+  }, "preview " + text);
+  await launch("slow");
+  await launch("ask");
+  const slow = await pane("preview-slow-a8");
+  assert.notEqual(await pane("preview-ask-a8"), slow);
+  assert.deepEqual((await control("list")).running.map((r: any) => r.route), ["relay", "relay"]);
+  mux("send-keys", "-t", slow, "Escape");
+  await until(() => calls().includes("canceled-slow-a8"), "upstream cancel");
+  mux("send-keys", "-t", slow, "C-d", "C-d");
+  await result("slow");
+  await interrupt(async () => {
+    put("release", "");
+    await until(() => calls().includes("sent-final"), "offline final");
+  });
+  const questions = () => messages("question").filter(e => e.message.details.name === "ask");
+  await until(() => questions().length === 1, "relayed tool");
+  assert.equal((await tool({ name: "ask", message: "answer-a8" }))[0].status, "delivered");
+  assert.match((await result("ask")).content, /finished-answer-a8/);
+  assert.equal(questions().length, 1);
+  assert.deepEqual(calls().sort(), ["answer-a8", "ask-a8", "canceled-slow-a8", "sent-final", "slow-a8"]);
+  console.log("concurrent relayed previews, isolated cancellation, offline final, one child tool dispatch and reply");
+  for (const [name, model, route] of [["invalid", "broken/invalid", "direct"], ["exhausted", "quota/exhausted", "direct"],
+    ["missing", "missing/unavailable", "relay"]]) {
+    await launch(name, model);
+    const failed = await result(name);
+    assert.equal(failed.details.exitCode, 1);
+    assert.equal(failed.details.route, route);
+  }
+  assert.equal(calls().length, 5);
+  await launch("retry");
+  assert.match((await result("retry")).content, /finished-retry-a8/);
+  assert.deepEqual(calls().slice(5), ["retry-a8", "retry-a8"]);
+  console.log("invalid, exhausted and missing-parent denied; Pi retried one transient relay failure");
+  await launch("replace");
+  await pane("preview-replace-a8");
+  await stop();
+  await start();
+  assert.deepEqual((await control("list")).running, []);
+  const [continued] = await tool({ name: "replace", message: "continue-a8" });
+  assert.equal(continued.status, "submitted");
+  assert.match((await result("replace")).content, /finished-continue-a8/);
+  assert.equal(calls().filter(s => s === "replace-a8").length, 1);
+  assert.equal(calls().filter(s => s === "continue-a8").length, 1);
+  assert.doesNotMatch(JSON.stringify([events(), replies, readFileSync(session, "utf8")]), /PARENT-SENTINEL|DIAGNOSTIC|invalid-only|quota-only|ROLE-A8/);
+  console.log("parent replacement, explicit continuation, no duplicate generation or diagnostic leak; connections", log("calls").length);
+}
 try {
   for (const dir of ["agent/agents", ".config/dgjalic/pi-interactive-subagents"]) mkdirSync(file(dir), { recursive: true });
   put("agent/agents/reader.md", "---\nname: reader\nauto-exit: false\nbuiltin-tools: []\nmodel: fixture/synthetic\n---\nROLE-A7\n");
   put("agent/APPEND_SYSTEM.md", "APPEND-A7");
+  if (extended) put("agent/agents/relay.md", "---\nname: relay\nbuiltin-tools: []\nmodel: relay/stream\n---\nROLE-A8\n");
   put("parent.jsonl", JSON.stringify({ type: "session", id: randomUUID(), cwd: root, version: 3, timestamp: new Date().toISOString() }) + "\n");
   const grant = (connection: string) => put(".config/dgjalic/pi-interactive-subagents/destinations.json",
     JSON.stringify({ lab: { type: "ssh", connection, graceSeconds: 7 } }));
@@ -101,7 +166,7 @@ const fs = require('node:fs'), cp = require('node:child_process');
 const args = process.argv.slice(2), base = process.env.HOME + '/';
 if (args.at(-2) !== 'a7-fixture' || fs.existsSync(base+'blocked')) process.exit(1);
 const counter = base+'calls'; fs.appendFileSync(counter, args[0]+'\\n');
-if(fs.readFileSync(counter,'utf8').trim().split('\\n').length > 32) process.exit(1);
+if(fs.readFileSync(counter,'utf8').trim().split('\\n').length > ${extended ? 48 : 32}) process.exit(1);
 const child = cp.spawn('/usr/bin/ssh', ['-F', ${JSON.stringify(config)}, ...args], {stdio:'inherit'});
 const drop = () => child.kill('SIGTERM');
 if(args[0]==='-T') setInterval(() => { if(fs.existsSync(base+'blocked')) {drop(); fs.writeFileSync(base+'lost','');} }, 30);
@@ -167,6 +232,8 @@ process.on('SIGTERM', drop); child.on('close',code => process.exit(code ?? 1));
   assert.equal(messages("question").length, 3);
   assert.deepEqual((await control("list")).running, []);
   console.log("two resumes, single writer, target expiry, explicit post-expiry resume; connections", log("calls").length);
+  assert.ok(messages("result").every(e => e.message.details.route === "direct"));
+  if (extended) await proveRelay();
 } finally {
   await stop();
   try { mux("kill-server"); } catch {}

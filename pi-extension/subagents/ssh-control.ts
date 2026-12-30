@@ -8,6 +8,7 @@ import { isQuestionId as uuid, parseQuestionRequest, type QuestionRequest } from
 import { MAX_CONTROL_BYTES, type Delivery, type PiInput } from "./pi-control.ts";
 import { sshOptions, stageSshAssets } from "./ssh-bootstrap.ts";
 import { createDetachedSurface, createSurfaceSplit, type SurfaceKind } from "./tmux.ts";
+import type { Inference } from "./inference-relay.ts";
 import type { SshNameRegistryEntry } from "./session.ts";
 
 type Assets = Awaited<ReturnType<typeof stageSshAssets>>;
@@ -37,6 +38,8 @@ export class SshControl {
   saved: SshNameRegistryEntry;
   grace: number;
   signal: AbortSignal;
+  route: "pending" | "direct" | "relay" = "pending";
+  inference?: Inference;
   private link?: Assets;
   private reconnect: () => Promise<Assets>;
   private queue = Promise.resolve();
@@ -74,6 +77,14 @@ export class SshControl {
           this.run = reply.run;
         }
         check(reply.run === this.run);
+        if (reply.route !== undefined) {
+          check((reply.route === "relay" || reply.route === "direct") && (this.route === "pending" || this.route === reply.route));
+          this.route = reply.route;
+        }
+        if (reply.inference !== undefined) {
+          check(op === "poll" && this.inference && reply.route === "relay" && !reply.terminal);
+          this.inference.receive(reply.inference);
+        }
         this.lastContact = performance.now();
         if (reply.terminal) {
           const { code, expired, summary } = reply.terminal;
@@ -131,14 +142,16 @@ export class SshControl {
           const end = this.lastContact + this.grace * 1000 + 5000;
           if (performance.now() > end) break;
           reply = await this.restore();
-        } else reply = await this.exchange("poll");
+        } else reply = await this.exchange("poll", { inference: this.inference?.poll() });
+        if (this.inference?.closed) break;
         if (!this.terminal && !this.signal.aborted) observe(snapshot(reply));
-        interval = 500;
+        interval = this.route === "relay" ? 120 : 500;
       } catch {
         this.disconnect();
         interval = Math.min(interval * 2, this.grace * 200, 10000);
       }
     }
+    this.inference?.close();
     this.disconnect();
     return this.terminal;
   }

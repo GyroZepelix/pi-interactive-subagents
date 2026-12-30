@@ -557,3 +557,14 @@ Use this shape for new entries:
 - Disposition: SUPERSEDE `wiki/conventions/agent-profiles.md` "Replace and task leave append discovery to Pi" - Remote discovery is suppressed in every mode.
 - Verification: traced owner, provider checks, registry and prompt arguments against the working-tree code and controlled SSH evidence.
 - Notes: direct synthetic inference only. No observation, routing or ingest checkpoint change.
+
+## [2026-12-30] dream | SSH inference authority and recovery
+
+- Trigger: Gamemaster checkpoint for inference relay, slice 03.03.
+- Inputs: `pi-extension/subagents/{inference,inference-relay,pi-control,ssh-control,subagent-runtime-control}.ts`, `test/inference.test.ts`, SDK and controlled SSH fixtures, and completed packet evidence.
+- Wiki pages changed: `wiki/overview.md`, `wiki/conventions/runtime-safety.md`, `wiki/architecture/messaging-and-resume.md`, `wiki/conventions/development.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
+- Disposition: SUPERSEDE `wiki/overview.md` "direct provider access on the target" - SSH no longer requires a local provider account for every run.
+- Disposition: SUPERSEDE `wiki/conventions/runtime-safety.md` "configured target access" - Both routes must prove model identity, registry health and active tools before publishing control.
+- Disposition: SUPERSEDE `wiki/architecture/messaging-and-resume.md` "Each connection carries one versioned command of at most 64 KiB" - The original limit remains for input, not for the inference exchange.
+- Verification: compared current code, SDK auth results, cold and warm cache checks and the combined lifecycle proof. Checked wiki metrics and memory safety.
+- Notes: synthetic inference only. No observation, routing or ingest checkpoint change.

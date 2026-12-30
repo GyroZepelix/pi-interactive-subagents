@@ -366,6 +366,17 @@ describe("authorized portable roles", () => {
     assert.equal(storageRoots({}, "/home").data, "/home/.local/share/" + suffix);
   });
 
+  it("binds the effective portable model to explicit override, then profile, otherwise no model substitution", () =>
+    fixture(async ({ ctx, params, agents }) => {
+      assert.equal((await prepare(ctx, params)).model, null);
+      writeAgentFile(agents, "scan.v2", "model: fixture/profile");
+      const saved = await prepare(ctx, params);
+      assert.equal(saved.model, "fixture/profile");
+      const override = { ...params, model: "fixture/override" };
+      assert.equal((await prepare(ctx, override)).model, "fixture/override");
+      await assert.rejects(replay(ctx, override, saved), /changed/);
+    }));
+
   it("uses the same trusted catalog for listing and direct selection, never an ambient target", () =>
     fixture(async ({ ctx, other, agents, trust, params }) => {
       const mock = createMockExtensionApi();
