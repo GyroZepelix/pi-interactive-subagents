@@ -48,11 +48,11 @@ export function launchGuestPi(sessionFile: string, surface: string, id: string, 
 type Lease = ReturnType<ReturnType<typeof workspaceController>["start"]>;
 const supported = new Set(["read", "write", "edit", "grep", "find", "ls", "bash"]);
 
-export function guestRole(role: AgentDefinition, override?: string): AgentDefinition {
+export function guestRole(role: AgentDefinition, override?: string, kind = "Sandbox"): AgentDefinition {
   if (!role.modelChain) return role;
   const targets = role.modelChain.filter(t => t.cli === "pi" && t.sessionMode !== "fork");
   if (targets.length !== 1 || override !== undefined) {
-    throw new Error("Sandbox chain requires exactly one compatible Pi target and no model override");
+    throw new Error(kind + " chain requires exactly one compatible Pi target and no model override");
   }
   return { ...role, ...targets[0], modelChain: undefined, autoExit: true, interactive: false };
 }

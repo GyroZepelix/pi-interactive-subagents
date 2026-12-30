@@ -23,7 +23,7 @@ export default function fixture(pi: ExtensionAPI) {
       if (calls === 2) params.message = "ask-a7";
       await Promise.all(Array.from({ length: calls }, async () => {
         const result = await tool.execute("fixture", { ...params }, undefined, undefined, ctx);
-        record({ details: result.details });
+        record({ details: result.details, acknowledgment: result.content[0]?.text });
       }));
     },
   });

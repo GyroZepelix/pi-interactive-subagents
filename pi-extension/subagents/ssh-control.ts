@@ -40,6 +40,7 @@ export class SshControl {
   signal: AbortSignal;
   route: "pending" | "direct" | "relay" = "pending";
   inference?: Inference;
+  omitted: string[] = [];
   private link?: Assets;
   private reconnect: () => Promise<Assets>;
   private queue = Promise.resolve();
@@ -80,6 +81,11 @@ export class SshControl {
         if (reply.route !== undefined) {
           check((reply.route === "relay" || reply.route === "direct") && (this.route === "pending" || this.route === reply.route));
           this.route = reply.route;
+        }
+        if (reply.omitted !== undefined) {
+          check(Array.isArray(reply.omitted) && reply.omitted.every((s: unknown) =>
+            typeof s === "string" && /^[A-Za-z0-9_-]+$/.test(s)));
+          this.omitted = reply.omitted;
         }
         if (reply.inference !== undefined) {
           check(op === "poll" && this.inference && reply.route === "relay" && !reply.terminal);

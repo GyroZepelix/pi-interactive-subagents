@@ -1,0 +1,13 @@
+schema_version: 2
+id: 261230-2253-run-existing-pi-profiles-and-nested-agents-on-trusted-ssh-hosts
+title: Run existing Pi profiles and nested agents on trusted SSH hosts
+kind: work-item
+work_type: feature
+parent: null
+route: quick-plan
+status: completed
+superseded_by: null
+created_at: '2026-12-30T22:53:55+01:00'
+updated_at: '2026-12-30T23:33:02+01:00'
+external_refs: []
+wiki_refs: []

@@ -1,3 +1,4 @@
+import { capabilityArgs } from "./capability-rules.ts";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -8,12 +9,13 @@ import { isAlias } from "./destinations.ts";
 import type { Asset } from "./portable.ts";
 import { shellEscape } from "./tmux.ts";
 
-// Closed dependency graph for the two explicit controls, not the package,
+// Closed dependency graph for the controls and read-only resolver, not the package,
 // launching user's agent directory or any executable discovered on the host.
 const runtimeFiles = [
-  "ssh-cache.mjs", "subagent-runtime-control.ts", "subagent-capability-activation.ts",
+  "ssh-cache.mjs", "capability-rules.ts", "subagent-runtime-control.ts", "subagent-capability-activation.ts",
   "activity.ts", "mcp-config.ts", "pi-control-binding.ts", "pi-control.ts",
   "question-protocol.ts", "session-header.ts", "subagent-protocol.ts",
+  "ssh-resolve.ts", "agents.ts", "destinations.ts", "agy.ts", "tmux.ts", "subagent-mcp-control.ts",
   "human-control.ts", "ssh-target.ts", "ssh-owner.ts", "inference.ts",
 ];
 const prerequisites = new Map([["grep", "rg"], ["find", "fd"], ["powershell", "pwsh"], ["bash", "bash"]]);
@@ -23,6 +25,8 @@ export const sshOptions = [
   "-a", "-x", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oClearAllForwardings=yes",
   "-oControlPath=none", "-oPermitLocalCommand=no", "-oConnectTimeout=10",
 ];
+
+export class SshCapabilityError extends Error {}
 
 export function bootstrapCommand() {
   const loader = readFileSync(new URL("./ssh-loader.mjs", import.meta.url), "utf8");
@@ -127,12 +131,27 @@ export async function stageSshAssets(
         /[\x00-\x1f\x7f]/.test(root) || !root.endsWith("/dgjalic/pi-interactive-subagents/ssh-v1") ||
         !/^1\.\d+\.\d+$/.test(pi) || !/^tmux \d+\.\d+[a-z]?$/.test(tmux) || signal?.aborted) throw fail();
     const [runtimeDir, skillDir] = expected.map(name => posix.join(root, name));
-    const controlArgs = ["--no-extensions", "--no-builtin-tools", "--no-skills",
-      "-e", posix.join(runtimeDir, "subagent-runtime-control.ts"),
-      "-e", posix.join(runtimeDir, "subagent-capability-activation.ts"),
+    const controlArgs = [...capabilityArgs(runtimeDir, "probe"),
       ...skills.names.flatMap(name => ["--skill", posix.join(skillDir, name, "SKILL.md")])];
     return {
       runtimeDir, skillDir, controlArgs, sent, pi, tmux, closed, endpoint, send, receive, stop,
+      async select(selection: { extensions: { package: string }[]; mcpServers: string[]; requiredMcpServers: string[] }) {
+        const timer = setTimeout(stop, 30000);
+        try {
+          send({ op: "select", selection });
+          const reply = await receive();
+          if (reply.delegation === false) throw new SshCapabilityError("Unavailable or reserved target spawning extension");
+          const name = selection.extensions[reply.extension]?.package;
+          if (name) throw new SshCapabilityError("Unavailable target extension: " + name);
+          if (Number.isInteger(reply.server)) throw new SshCapabilityError(
+            "Unavailable target MCP: " + (selection.mcpServers[reply.server] ?? "invalid configuration"));
+          if (!Array.isArray(reply.omitted) || reply.omitted.some((s: string) =>
+            !selection.mcpServers.includes(s) || selection.requiredMcpServers.includes(s))) {
+            throw new SshCapabilityError("Target capability resolution failed");
+          }
+          return reply.omitted as string[];
+        } finally { clearTimeout(timer); }
+      },
       async release() {
         ssh.stdin.end('"release"\n');
         const deadline = setTimeout(stop, 5000);

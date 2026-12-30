@@ -20,7 +20,7 @@ Definitions are keyed by their effective `name`, not by filename. A project defi
 use the same catalog. Supply a canonical Pi-trusted project root with its own
 `.pi/agents`, not a profile file, symlink or agents directory. Only flat Pi
 profiles are eligible through this selector, except for the single-target
-sandbox rule below. Global fallback, hidden
+SSH and sandbox rules below. Global fallback, hidden
 roles and invalid override blocking work as in ordinary discovery. Dots in a
 name have no routing meaning. The selected project supplies registry, ambient
 grant and default append lookup; the child cwd does not select a role.
@@ -65,8 +65,7 @@ example above instead assumes the global `review` skill and its sibling
 may then also contain dots, underscores or hyphens. One malformed destination
 invalidates the file. Only configured aliases resolve. OpenSSH must already
 know and trust the login. No SSH discovery or dependency installation. Portable preflight accepts standalone and
-lineage-only Pi roles, not fork. It rejects unmapped mandatory capabilities
-(including extensions, required MCP and codemode on SSH), and reports omitted
+lineage-only Pi roles, not fork. It rejects unmapped mandatory capabilities and reports omitted
 optional MCP. It captures the launching source's default append text before
 the role, honors opt-out, and never reads the destination's default.
 
@@ -189,10 +188,63 @@ For example, `subagent({agent: "reader", host: "lab", task: "Inspect this projec
 runs in the target directory (default: login home; relative paths resolve
 there). The source role does not change. Use only a **trusted account**:
 SSH is not a sandbox. The target receives the task, role, selected skills
-and resolved append text. Remote children cannot load a spawning extension:
-roles requesting nested delegation are refused, not silently stripped of tools.
+and resolved append text. You can use the same profile for local and SSH
+work, for example:
 
-**Account and cost:** target access wins. Only when target Pi knows the
+```js
+subagent({agent: "twin", host: "lab", cwd: "/srv/project",
+  task: "Delegate implementation to worker and ask flash-reviewer to review it."})
+```
+
+**Direct selection.** The launching Pi authorizes the initial declaration,
+including trusted overrides and `profileFrom`. A chain needs exactly one
+non-fork Pi target and no runtime model override. The acknowledgment names
+the chosen model. Its effort, extension selectors and prompt/session settings
+apply; there is no direct AGY or chain fallback over SSH. Ordinary listing
+still checks local installations, so a role missing locally configured tools
+can be absent from the list yet usable by its exact name on the server.
+
+**Server setup.** Install and enable the exact declared npm or Git packages
+and selected entry points there. Configure MCP in the target agent directory
+or its agents registry. For example, with the default agent directory:
+
+```text
+~/.pi/agent/settings.json               # packages, including the spawner if needed
+~/.pi/agent/mcp.json                    # target account servers
+~/.pi/agent/agents -> ~/dotfiles/agents # a directory symlink is fine
+~/dotfiles/agents/worker.md
+~/dotfiles/agents/flash-reviewer.md
+~/dotfiles/agents/.pi/settings.json     # optional registry packages
+~/dotfiles/agents/.pi/mcp.json          # registry servers take precedence
+```
+
+Only logical package sources, relative entry selectors, server names and
+requiredness, built-ins and delegated names are sent as capability grants.
+Do not put credentials in selectors or prompts. Local executable paths do
+not travel. The target resolves explicit resources without loading ambient
+extensions or MCP, or taking settings from the requested cwd. Codemode,
+tool search and filtered MCP use the target Pi runtime and accounts.
+Declared extensions are trusted executable code, not tool sandboxes. A
+provider or hook need not register a tool. For a failed readiness check,
+check the selected provider, package entry, MCP login and service from the
+noninteractive account. Required tools must register before task delivery;
+unavailable optional servers are omitted with a warning. A GUI role still
+needs its own usable service. Failures do not disable unrelated roles.
+
+**Delegation.** Only a nonempty `subagent_agents` requires this version of
+the spawning extension enabled as a package on the target. Use Bash with job
+control in tmux and Linux `/proc` for ownership checks. Keep each run's
+private tmux server for that run alone. On the server, ask the parent to
+launch a permitted child by name, without `host`, `workspace` or
+`profileFrom`. Descendants use the server's global agent catalog and
+registry, their own profile grants, per-parent names and concurrency caps,
+and only target accounts. Nested chains retain normal order and
+exhaustion-only fallback. Provision a working AGY login on the target:
+missing login is a failure, not exhaustion. Observe, answer and steer
+nested work through the remote parent, not by using its children's names
+on the launching machine.
+
+**Account and cost:** target access wins. Only the directly managed Pi can relay. Only when target Pi knows the
 selected model and reports absent access can the child use the parent's
 provider and incur charges there. Missing models, unresolved stored keys,
 ambiguous status, bad credentials, quota, throttling and outages never
@@ -243,13 +295,19 @@ does not stop Pi. Use the same `/subagent-control` requests to list, read,
 steer and answer. RPC status never gives a target session path. The
 control link reconnects independently without resending input. Set
 `graceSeconds` on an SSH destination to an integer from 5 through 86400
-(default 1800). The target stops Pi on expiry and keeps its session under
+(default 1800). On expiry the owner closes launch admission and stops
+Pi and its enrolled jobs, including detached children, grandchildren and
+chain attempts. Work already started can cost money until then. Descendant
+jobs do not receive independent grace periods. The owner keeps the session under
 `$XDG_DATA_HOME/dgjalic/pi-interactive-subagents/ssh-v1` (default base
 `~/.local/share`), separate from the cache.
 
 Restart does not search for workers. In the **same parent session**, use
 `subagent_message` with the original name. This rechecks the saved role,
-source, destination, endpoint and session. A live child receives the new
+source, destination, endpoint, target entries, MCP references and session.
+Changes to the selected grants require a fresh launch. Earlier sessions
+that omitted optional servers do not gain them on resume. The old task
+and delegation tree are not replayed. A live child receives the new
 message; a proven stopped one resumes with only that message. Unknown
 liveness, changed grants or lost identity are not permission to start a
 second writer. Do not retry unconfirmed input automatically.

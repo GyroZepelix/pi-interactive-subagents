@@ -84,14 +84,26 @@ export async function portableSkills(role: AgentDefinition, target: Destination,
   return { names: [...selected.keys()], files };
 }
 
+function logicalPackage(source: string) {
+  // Selectors may name a published package or a credential-free Git
+  // source, never the launching account's local checkout or package file.
+  if (/[\s\\?#\x00-\x1f\x7f]/.test(source)) return false;
+  if (source.startsWith("npm:")) return /^npm:(?:@[\w.-]+\/)?[\w-][\w.-]*(?:@[\w.+~^<>=*-]+)?$/.test(source);
+  const remote = source.replace(/^git:/, "");
+  return /^(?:git:|https:\/\/)/.test(source) &&
+    /^(?:(?:https:\/\/|ssh:\/\/(?:git@)?)?[\w-][\w.-]*(?::\d+)?\/|git@[\w.-]+:)[\w.@+-][\w./@+-]*$/.test(remote);
+}
+
 /** Validate logical selections only. No shell inputs, credentials, local
  * executable paths, resolved MCP configs or implicit host integrations. */
 export function portablePolicy(role: AgentDefinition, target: Destination, cwd?: string) {
   if (role.modelChain || (role.cli ?? "pi") !== "pi" || role.sessionMode === "fork") {
     throw new Error("Only flat, non-fork Pi roles are portable");
   }
-  if ((target.type === "ssh" && (role.requiredMcpServers.length || role.extensions.length || role.builtinTools.includes("codemode"))) ||
-      (target.type === "sandbox" && role.builtinTools.includes("powershell"))) {
+  if (target.type === "ssh" && role.extensions.some(selector => !logicalPackage(selector.package))) {
+    throw new Error("SSH extensions require logical package sources without credentials");
+  }
+  if (target.type === "sandbox" && role.builtinTools.includes("powershell")) {
     throw new Error("Mandatory capability has no authorized destination mapping");
   }
   const directory = cwd ?? role.cwd;
@@ -100,6 +112,12 @@ export function portablePolicy(role: AgentDefinition, target: Destination, cwd?:
       (target.type === "sandbox" && posix.isAbsolute(directory)))) throw new Error("Invalid destination cwd");
   return {
     cwd: directory ?? null,
-    diagnostics: (target.type === "sandbox" ? [] : role.mcpServers).map(name => `Optional MCP unavailable at destination: ${name}`),
+    diagnostics: [] as string[],
+    ...(target.type === "ssh" && (role.extensions.length || role.mcpServers.length || role.subagentAgents.length) ? {
+      selection: {
+        ...(role.subagentAgents.length > 0 && { spawnable: role.subagentAgents }),
+        extensions: role.extensions, mcpServers: role.mcpServers, requiredMcpServers: role.requiredMcpServers,
+      },
+    } : {}),
   };
 }

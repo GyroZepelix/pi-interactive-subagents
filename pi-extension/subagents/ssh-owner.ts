@@ -1,7 +1,7 @@
 // Linux only. The tmux pane owns this supervisor, not the SSH process.
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, fstatSync, lstatSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -54,6 +54,31 @@ export function lease(dir: string, run: string) {
   return value.until as number;
 }
 
+// Every managed launch script enrolls its own foreground job before it
+// checks admission. The run-specific directory outlives intermediate Pi
+// processes. Never signal a reused PID, another pane's group, or the server.
+export function closeTree(tree: string) {
+  publish(join(tree, "closed"), true);
+  let interrupted = false;
+  for (const name of readdirSync(tree)) {
+    const match = /^(\d+)-(\d+)-(%\d+)$/.exec(name);
+    if (!match) continue;
+    const [, pid, start, pane] = match;
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      if (fields[2] !== pid || fields[19] !== start || fields[0] === "Z") continue;
+      process.kill(-Number(pid), "SIGKILL");
+      interrupted = true;
+      // The integer pane ID is unique within this run's private tmux server.
+      spawnSync("tmux", ["kill-pane", "-t", pane], { timeout: 1000, stdio: "ignore" });
+    } catch (error) {
+      if (!["ESRCH", "ENOENT"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    }
+  }
+  return interrupted;
+}
+
 export async function own(dir: string, run: string) {
   process.umask(0o077);
   const session = join(dir, "session.jsonl");
@@ -64,12 +89,20 @@ export async function own(dir: string, run: string) {
   const locks = [lock(join(dir, "writer")), lock(state.runtime, true), lock(state.skills, true)];
   const binding = reservePiBinding(session, run);
   if (binding.sessionId !== state.sessionId) throw new Error();
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("PI_SUBAGENT_")));
+  const tree = state.selected?.spawning ? join(dir, run) : undefined;
   const child = spawn("pi", state.args, {
     stdio: ["inherit", "inherit", "inherit", ...locks], cwd: state.cwd,
-    env: { ...process.env, PI_SUBAGENT_CONTROL_RUNTIME: binding.runtime, PI_SUBAGENT_SESSION: session,
+    env: { ...env, PI_SUBAGENT_CONTROL_RUNTIME: binding.runtime, PI_SUBAGENT_SESSION: session,
+      PI_SUBAGENT_CAPABILITY_VERSION: "2",
+      PI_SUBAGENT_REQUIRED_MCP: (state.selected?.required ?? []).join(","),
+      PI_SUBAGENT_MCP_REFERENCES: JSON.stringify(state.selected?.references ?? []),
+      PI_SUBAGENT_MCP_SUPPORT_TOOLS: (state.selected?.support ?? []).join(","),
+      PI_SUBAGENT_ENTRIES: String(state.selected?.extensions.length ?? 0),
       PI_SUBAGENT_ID: run, PI_SUBAGENT_NAME: state.name, PI_SUBAGENT_AGENT: state.agent,
       PI_SUBAGENT_ACTIVITY_FILE: join(dir, "activity"), PI_SUBAGENT_AUTO_EXIT: state.autoExit ? "1" : "0",
-      PI_SUBAGENT_BUILTIN_TOOLS: state.tools, PI_SUBAGENT_ALLOWED: "", PI_SUBAGENT_DIRECT: state.model ?? "" },
+      PI_SUBAGENT_BUILTIN_TOOLS: state.tools, PI_SUBAGENT_ALLOWED: (state.selected?.spawnable ?? []).join(","),
+      PI_SUBAGENT_TREE: tree, PI_SUBAGENT_SPAWNING_PATH: state.selected?.spawning, PI_SUBAGENT_DIRECT: state.model ?? "" },
   });
   let finished = false;
   let expired = false;
@@ -82,7 +115,9 @@ export async function own(dir: string, run: string) {
     try { if (uptime() < lease(dir, run)) return; } catch { /* fail closed */ }
     expired = true;
     clearInterval(guard);
-    child.kill("SIGTERM"); // Pi interactive shutdown, not a forced pane kill
+    if (tree) closeTree(tree);
+    child.kill("SIGTERM");
+    setTimeout(() => { if (!finished) child.kill("SIGKILL"); }, 3000).unref();
   }, 250);
   const result = closed.then(code => {
     finished = true;
@@ -100,6 +135,7 @@ export async function own(dir: string, run: string) {
   }
   if (!started && !finished && !expired) child.kill("SIGTERM");
   const code = await result;
+  const interrupted = tree && !expired && closeTree(tree);
   releasePiBinding(binding, "completed");
-  publish(join(dir, "exit"), { run, expired, code: expired || !started ? 1 : code });
+  publish(join(dir, "exit"), { run, expired, code: expired || interrupted || !started ? 1 : code });
 }

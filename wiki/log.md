@@ -636,3 +636,20 @@ Use this shape for new entries:
 - Lint queue: deleted L1 - resolved by P1 in `wiki/map.md`.
 - Verification: metrics gate against the pre-apply snapshot, re-read of changed files, relative-link resolution, and `git diff --check`; results and before and after metrics are in the run report.
 - Notes: P3 adds SSH viewer and Gondolin execution boundaries. Two aged observations remain pending evidence; no Dream history or research records changed. The user accepted only the three `new-broken-link` findings caused by P4 in historical records: `wiki/dreams/2026-09-10-2217-completed-session.md:59`, `wiki/dreams/2026-12-22-1514-gamemaster-checkpoint-261222-1501-restore-default-append-system-md-for-pi-append.md:60` and `wiki/log.md:338`. The link gate remains failing; the old page was removed without a stub.
+
+## [2026-12-30] ingest | SSH profile resolution and ownership
+
+- Trigger: corrected current-state guidance after verified SSH role support made prior restrictions stale.
+- Inputs: `pi-extension/subagents/{agents,authority,capability-rules,ssh-resolve,ssh-owner,subagent-runtime-control,tmux}.ts`, `docs/agent-definitions.md`, verification for `261230-2253-run-existing-pi-profiles-and-nested-agents-on-trusted-ssh-hosts`.
+- Wiki pages changed: `wiki/overview.md`, `wiki/map.md`, `wiki/architecture/invariants.md`, `wiki/conventions/agent-profiles.md`, `wiki/conventions/runtime-safety/tool-and-extension-isolation.md`.
+- Verification: source inspection and isolated OpenSSH lifecycle evidence for target resolution, direct selection, descendant accounts and expiry. Existing index routes cover these pages.
+- Notes: synthetic services only; no glossary decisions.
+
+## [2026-12-30] dream | SSH replay and delegation checks
+
+- Trigger: Dream checkpoint for the completed trusted SSH profiles item.
+- Inputs: `pi-extension/subagents/{index,ssh-target,subagent-mcp-control,status}.ts`, `test/integration/ssh-lifecycle.ts`, [archived verification](../spec/archive/261230-2253-run-existing-pi-profiles-and-nested-agents-on-trusted-ssh-hosts/verification.md).
+- Wiki pages changed: `wiki/conventions/agent-profiles.md`, `wiki/conventions/development.md`. The episode is discoverable through `wiki/dreams/episodes.jsonl`.
+- Disposition: SUPERSEDE `wiki/conventions/agent-profiles.md` "Skipped names add no reference and no support tool" - distinguish local loadouts from target-pinned SSH omissions.
+- Verification: controlled SSH replay and package-loading evidence, pre-write metrics baseline, safety scan and changed-file checks.
+- Notes: glossary candidate G1 remains pending; no raw fixture output retained.

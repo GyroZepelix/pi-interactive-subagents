@@ -1,8 +1,10 @@
 // Authenticated stdio bridge, loaded only from a verified, pinned runtime.
 // Session selection is a UUID under this account's private data root. No
 // protocol operation takes a transcript, socket, executable or control path.
+import { capabilityArgs } from "./capability-rules.ts";
 import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { humanAccess, readTranscript } from "./human-control.ts";
@@ -31,7 +33,38 @@ function outcome(session: string, from: number, exit: { code: number; expired: b
   return { code: failed ? 1 : 0, expired: exit.expired, summary };
 }
 
-export async function serve({ data, runtime, skills, first, read, send }: {
+const restricted = ["--no-approve", "--no-mcp", "--no-context-files", "--no-prompt-templates"];
+
+export function resolveSelection(runtime: string, data: string, selection: unknown) {
+  const dir = mkdtempSync(join(data, "resolve-"));
+  try {
+    publish(join(dir, "request"), selection);
+    const result = spawnSync("pi", ["--mode", "rpc", "--no-session", ...restricted,
+      "--no-extensions", "--no-builtin-tools", "--no-skills", "-e", join(runtime, "ssh-resolve.ts")], {
+      cwd: dir, env: { ...process.env, PI_OFFLINE: "1", PI_SUBAGENT_RESOLVE: dir }, timeout: 25000, stdio: "ignore",
+    });
+    if (result.status !== 0 || !existsSync(join(dir, "result"))) return {};
+    return load(join(dir, "result"));
+  } finally { rmSync(dir, { recursive: true }); }
+}
+
+// A valid hook/provider may register zero tools. Pi can skip a broken -e
+// entry and continue; require proof from each factory in the actual writer.
+function extensionEntries(dir: string, paths: string[]) {
+  return paths.map((path, i) => {
+    const file = join(dir, `entry-${i}.ts`);
+    const source = `import factory from ${JSON.stringify(path)};
+export default async function (pi) {
+  await factory(pi);
+  pi.on("session_start", () => { process.env.PI_SUBAGENT_LOADED_${i} = "1"; });
+}`;
+    writeFileSync(file, source, { flag: "wx", mode: 0o600 });
+    return file;
+  });
+}
+
+export async function serve({ data, runtime, skills, first, read, send, selected }: {
+  selected?: { spawning?: string; spawnable?: string[]; required: string[]; extensions: string[]; references: { name: string }[]; support: string[]; omitted: string[] };
   data: string; runtime: string; skills: string; first: any; read(): Promise<any>; send(value: unknown): void;
 }) {
   const { sessionId, digest, create, resume, grace } = first;
@@ -52,7 +85,7 @@ export async function serve({ data, runtime, skills, first, read, send }: {
   let state;
   if (!create) {
     state = load(loadout);
-    check(state.digest === digest && state.sessionId === sessionId && uuid(state.run) &&
+    check(isDeepStrictEqual(state.selected, selected) && state.digest === digest && state.sessionId === sessionId && uuid(state.run) &&
       sessionIdentity(session) === state.file && getSessionId(session) === sessionId &&
       (resume || state.run === first.run));
   }
@@ -71,9 +104,11 @@ export async function serve({ data, runtime, skills, first, read, send }: {
     // missing process, lost tmux viewer or old exit file alone is not proof.
     closeSync(lock(join(dir, "writer")));
     check(!lookupPiBinding(session));
-    const args = ["--no-approve", "--no-mcp", "--no-context-files", "--no-prompt-templates",
-      "--no-extensions", "--no-builtin-tools", "--no-skills", "--session", session,
-      "-e", join(runtime, "subagent-capability-activation.ts"), "-e", join(runtime, "subagent-runtime-control.ts")];
+    const entries = selected?.extensions.length
+      ? extensionEntries(mkdtempSync(join(dir, "entries-")), selected.extensions) : [];
+    const args = [...restricted, ...capabilityArgs(runtime, "ssh", {
+      session, spawning: selected?.spawning, extensions: entries, mcp: !!selected?.references.length, codemode: role.tools.split(",").includes("codemode"),
+    })];
     for (const name of role.skills) {
       check(/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name));
       args.push("--skill", join(skills, name, "SKILL.md"));
@@ -90,15 +125,18 @@ export async function serve({ data, runtime, skills, first, read, send }: {
     prompt("default.md", role.prompt.defaultAppend ?? "");
     if (role.prompt.role) prompt("role.md", role.prompt.role, role.prompt.mode === "replace");
     publish(join(dir, "task"), first.task);
-    state = { run, digest, sessionId, cwd, runtime, skills, args, name: role.name, agent: role.agent,
+    state = { run, digest, selected, sessionId, cwd, runtime, skills, args, name: role.name, agent: role.agent,
       autoExit: role.autoExit, tools: role.tools, model: role.model, from: lstatSync(session).size,
       file: sessionIdentity(session) };
     publish(loadout, state);
     publish(join(dir, "link"), { run, until: deadline(grace) });
+    if (selected?.spawning) mkdirSync(join(dir, run), { mode: 0o700 });
     const cmd = "const [module,dir,run]=process.argv.slice(1); await (await import(module)).own(dir,run)";
     const result = spawnSync("tmux", ["-L", `pi-${run}`, "-f", "/dev/null", "new-session", "-d", "-s", `pi-${run}`,
       "-x", "120", "-y", "36", process.execPath, "--input-type=module", "-e", cmd,
-      pathToFileURL(join(runtime, "ssh-owner.ts")).href, dir, run], { timeout: 5000, stdio: "ignore" });
+      pathToFileURL(join(runtime, "ssh-owner.ts")).href, dir, run], { timeout: 5000, stdio: "ignore",
+        env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("PI_SUBAGENT_"))),
+      });
     check(result.status === 0);
   }
   const { run } = state;
@@ -117,7 +155,9 @@ export async function serve({ data, runtime, skills, first, read, send }: {
     const marker = `${session}.route-${run}`;
     const route = existsSync(marker) ? load(marker) : undefined;
     check(route === undefined || route === "direct" || route === "relay");
-    const reply = (value: object) => send({ version: 1, id: cmd.id, sessionId, run, route, ...value });
+    const unavailable = session + ".omitted";
+    const omitted = route && existsSync(unavailable) ? load(unavailable) : undefined;
+    const reply = (value: object) => send({ version: 1, id: cmd.id, sessionId, run, route, omitted, ...value });
     check(sessionIdentity(session) === state.file && getSessionId(session) === sessionId);
     const exit = exitFor(run);
     if (exit) {

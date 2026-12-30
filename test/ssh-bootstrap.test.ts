@@ -88,7 +88,7 @@ test("concurrent cache misses, delta reuse, live lazy reads, version retention, 
   const [{ assets: first }, { assets: second }] = await Promise.all([f.prepare(), f.prepare()]);
   assert.equal(first.runtimeDir, second.runtimeDir);
   assert.equal(first.skillDir, second.skillDir);
-  assert.deepEqual([first.sent.length, second.sent.length].sort((a,b) => a-b), [0, 19]);
+  assert.deepEqual([first.sent.length, second.sent.length].sort((a,b) => a-b), [0, 26]);
   assert.equal(statSync(join(first.skillDir, "one/run.sh")).mode & 0o777, 0o700);
   assert.equal(statSync(first.skillDir).mode & 0o777, 0o700);
   assert.ok(!JSON.stringify(first.controlArgs).includes(marker));

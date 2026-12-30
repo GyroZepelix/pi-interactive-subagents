@@ -67,6 +67,18 @@ and, for SSH, its inference route. Do not retry an uncertain submission.
 The extension provisions neither login credentials nor VM dependencies.
 It does not run Gondolin over SSH.
 
+For example, `subagent({agent: "twin", host: "lab", cwd: "/srv/project", task: "Ask worker to implement and scout to review."})`
+uses your initial profile, but resolves its package entries, Codemode and MCP
+on the target, not in the launching installation or destination project.
+Enable matching packages, services and accounts there. Only delegating roles
+need the compatible subagent package and remote profiles (a dotfiles symlink
+at `~/.pi/agent/agents` works). Direct SSH selects a chain's sole non-fork Pi
+target without override or fallback. Children follow the server's native
+chain policy, including AGY with its own login, and never borrow parent
+inference. Control them through the remote parent. For missing capabilities,
+check the named role and service on that account; see the [layout and
+troubleshooting guide](docs/agent-definitions.md#ssh-bootstrap-and-control).
+
 ## Headless and background mode
 
 When `$TMUX` is unset and the tmux binary is available, every spawn and resume runs in its own detached session on the private per-user server `tmux -L pi-subagents`. No configuration is needed, and launch scripts, completion files, message delivery, `ask_question`, and resume work exactly as in split panes. A profile with `background: true` sends new spawns to the same detached server even inside tmux, so the parent window is not split. A later resume of that child inside tmux opens a split pane, because `background` applies only to spawning.
@@ -86,7 +98,8 @@ The server starts with the environment of the parent that first used it and exit
 
 **SSH:** closing a viewer is not a stop. A disconnected target can continue
 under its own account until the grace deadline (default 30 minutes); relay
-needs a live parent. Expiry stops the child but retains its session. Restart
+needs a live parent. Expiry stops the owned tree, including background jobs
+on its run-specific tmux server, but retains the root session. Restart
 does not scan for or adopt workers. Continue explicitly by name from the
 same parent session; ambiguous liveness blocks a second writer.
 
@@ -354,7 +367,7 @@ subagent({ agent: "implementer", name: "dark-mode", task: "Implement the toggle"
 | `host` | No | Configured SSH or local sandbox alias, not a path, address or profile field |
 | `workspace` | No | Sandbox root only: `snapshot`, `empty` or a controlled workspace ID |
 
-See [alternate catalogs](docs/agent-definitions.md#alternate-catalogs-and-destination-preflight) for source prompt selection and nested grants. For a flat Pi role, `host` selects a [configured SSH destination](docs/agent-definitions.md#ssh-bootstrap-and-control) with target-first inference. Only absent credentials allow the same model to use the parent account. A [configured Gondolin destination](docs/agent-definitions.md#local-gondolin-sandbox) instead keeps Pi and inference on this host. Nested roles share one guest and workspace with separate tool grants. A chain uses only its sole non-fork Pi target. File, search and shell operations run in the guest; [explicitly trusted integrations](docs/agent-definitions.md#trusted-sandbox-integrations) run on the host. There is no local fallback.
+See [alternate catalogs](docs/agent-definitions.md#alternate-catalogs-and-destination-preflight) for source prompt selection and nested grants. For a Pi role or a chain with one compatible Pi target, `host` selects a [configured SSH destination](docs/agent-definitions.md#ssh-bootstrap-and-control) with target-first inference. Only absent credentials allow the same model to use the parent account. A [configured Gondolin destination](docs/agent-definitions.md#local-gondolin-sandbox) instead keeps Pi and inference on this host. Nested roles share one guest and workspace with separate tool grants. A chain uses only its sole non-fork Pi target. File, search and shell operations run in the guest; [explicitly trusted integrations](docs/agent-definitions.md#trusted-sandbox-integrations) run on the host. There is no local fallback.
 
 ```typescript
 subagent({ agent: "worker", task: "Build a sample", host: "guest", workspace: "empty" });
@@ -515,6 +528,21 @@ additional `invalid` and one `exhausted` target call, no other target calls
 and no synthetic parent credentials in the target session or cache. This
 test also cancels a child, disconnects during inference and replaces the
 parent. Apply the same approval, login isolation and disposal rules.
+
+For role tests, use that isolated combined fixture. Place the fixture
+`mcp-marker-server.mjs` in `/home/node` and run `ssh-roles.mjs` there with
+`APPROVED_ROLES=synthetic`. Set the same variable on the combined lifecycle
+command to exercise search, rendered fetch, Codemode, filtered MCP and
+chain selection. Check `~/roles-calls` and `~/roles-mcp` for only selected
+calls. For the separate tree run, provision the working-tree package
+(including `config.json.example`) under
+`~/.pi/agent/npm/node_modules/pi-interactive-subagents`. Start `ssh-tree.mjs`
+with `APPROVED_TREE=synthetic`, make its `~/agy` executable on the fixture
+PATH and create a disposable witness session on `tmux -L unrelated`.
+Set `APPROVED_TREE=synthetic` instead of `APPROVED_ROLES` on the lifecycle
+command. The test checks target PIDs, outage recovery, expiry and relay
+separation. Both runs use synthetic providers and services, not live AGY,
+web, MCP or model accounts. Dispose of the entire fixture.
 
 The manual guest proofs are outside the test glob. In a source checkout
 follow `test/integration/gondolin/README.md` with separate approval for

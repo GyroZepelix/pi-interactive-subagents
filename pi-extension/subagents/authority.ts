@@ -62,9 +62,9 @@ function pin(catalog: Catalog, role: AgentDefinition, ctx: ActiveSource): Author
   return { ...catalog, agent: role.name, digest: fingerprint({ role, hosts }) };
 }
 
-function inspect(catalog: Catalog, names: ReadonlySet<string> | null, portable = false) {
+function inspect(catalog: Catalog, names: ReadonlySet<string> | null, portable = false, declarationsOnly = false) {
   return discoverAgentDefinitions({
-    cwd: catalog.cwd, agentDir: catalog.agentDir, projectTrusted: catalog.trusted, allowedNames: names, portable,
+    cwd: catalog.cwd, agentDir: catalog.agentDir, projectTrusted: catalog.trusted, allowedNames: names, portable, declarationsOnly,
   });
 }
 
@@ -89,7 +89,11 @@ async function principals(ctx: ActiveSource, caller: Caller) {
 }
 
 /** Shared by list, direct tool execution, portable preparation and replay. */
-export async function authorizedCatalog(ctx: ActiveSource, caller: Caller, profileFrom?: string, host?: string) {
+export async function authorizedCatalog(ctx: ActiveSource, caller: Caller, profileFrom?: string, host?: string, legacySsh = false) {
+  const managed = !!process.env.PI_SUBAGENT_TREE;
+  if (managed && (profileFrom !== undefined || host !== undefined)) {
+    throw new Error("SSH descendants must use the target account's catalog and host");
+  }
   const parents = await principals(ctx, caller);
   const inherited = caller.lineage.at(-1);
   const agentDir = inherited?.agentDir ?? resolve(getAgentDir());
@@ -107,16 +111,16 @@ export async function authorizedCatalog(ctx: ActiveSource, caller: Caller, profi
   if (profileFrom !== undefined) checkProject(profileFrom, agentDir, ctx);
   const catalog: Catalog = {
     agentDir,
-    cwd: profileFrom ?? inherited?.cwd ?? resolve(ctx.cwd),
-    trusted: profileFrom !== undefined || (inherited?.trusted ?? ctx.isProjectTrusted()),
+    cwd: managed ? agentDir : profileFrom ?? inherited?.cwd ?? resolve(ctx.cwd),
+    trusted: !managed && (profileFrom !== undefined || (inherited?.trusted ?? ctx.isProjectTrusted())),
     alternate: profileFrom !== undefined || !!inherited?.alternate,
   };
-  const result = await inspect(catalog, caller.names, !!target);
+  const result = await inspect(catalog, caller.names, !!target, target?.type === "ssh" && !legacySsh);
   const pins = new Map<string, Authority>();
   result.agents = result.agents.filter(role => {
     if (role.name === caller.self) return false;
     try {
-      if (catalog.alternate && ((role.modelChain && target?.type !== "sandbox") || (role.cli ?? "pi") !== "pi")) {
+      if (catalog.alternate && ((role.modelChain && !target) || (role.cli ?? "pi") !== "pi")) {
         throw new Error("Alternate catalogs require a flat Pi role");
       }
       if (caller.names && !parents.length && (role.subagentHosts || role.subagentProfileSources)) {

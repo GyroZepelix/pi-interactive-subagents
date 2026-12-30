@@ -1,11 +1,12 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { authorizedCatalog, childProjectTrusted, fingerprint, type ActiveSource, type Authority, type Caller } from "./authority.ts";
+import { capabilityArgs, SPAWNING_TOOLS, CONTROL_TOOLS as SUBAGENT_CONTROL_TOOLS } from "./capability-rules.ts";
 import { portablePolicy, portableSkills } from "./portable.ts";
 import { registerWorkspace } from "./workspace.ts";
 import { guestBranch, type ChildSlot } from "./guest-tree.ts";
 import { guestIntegrations, guestOwner, guestPolicy, guestRole, guestSkillRoots, launchGuestPi } from "./guest.ts";
 import { destination } from "./destinations.ts";
-import { stageSshAssets } from "./ssh-bootstrap.ts";
+import { SshCapabilityError, stageSshAssets } from "./ssh-bootstrap.ts";
 import { bindInference } from "./inference-relay.ts";
 import { SshControl, viewer, type Snapshot } from "./ssh-control.ts";
 import { DEFAULT_GRACE_SECONDS } from "./ssh-owner.ts";
@@ -212,16 +213,6 @@ type AgentDefaults = Partial<
   >
 >;
 
-/**
- * The full subagent lifecycle/spawning toolset registered by this extension.
- * An agent is granted these (and this extension is loaded into its child
- * process) only when its frontmatter declares a non-empty `subagent_agents`.
- */
-const SPAWNING_TOOLS = [
-  "subagent",
-  "subagent_message",
-  "subagents_list",
-] as const;
 
 /** Built-in tools pi provides natively — no extension needs to be loaded. */
 const BUILTIN_TOOLS = new Set([
@@ -1053,8 +1044,6 @@ function updateWidget() {
   );
 }
 
-const SUBAGENT_CONTROL_TOOLS = ["ask_question"] as const;
-
 function buildVersionedCapabilityEnvironment(
   builtinTools: readonly string[],
   allowedAgents: readonly string[],
@@ -1332,7 +1321,7 @@ function prepareAgentLaunch(
       : readDefaultAppendSystem(
         targetCwdForSession,
         effectiveAgentDir,
-        childProjectTrusted(targetCwdForSession, effectiveAgentDir, activeCwd, activeProjectTrusted),
+        !process.env.PI_SUBAGENT_TREE && childProjectTrusted(targetCwdForSession, effectiveAgentDir, activeCwd, activeProjectTrusted),
       );
   }
   const loadoutBase = {
@@ -1362,7 +1351,7 @@ function prepareAgentLaunch(
   let loadout: SubagentLoadout | null = null;
   if (harness === "pi") {
     const skills = { skillPaths: [...sandbox.skillPaths], inheritSkills: sandbox.inheritSkills };
-    if (lineage && (grantSpawning || source?.alternate || lineage.length > 1)) {
+    if (lineage && (grantSpawning || source?.alternate || lineage.length > 1 || process.env.PI_SUBAGENT_TREE)) {
       loadout = { version: 4, capabilityMode: "scoped-catalog", lineage, ...loadoutBase, ...skills };
     } else if (needsRegistryLoadout) {
       loadout = { version: 3, capabilityMode: "registry-capabilities", ...loadoutBase, ...skills };
@@ -1438,15 +1427,22 @@ export async function resolvePortableLaunch(
 }
 
 async function portableMaterial(
-  ctx: ActiveSource, params: PortableRequest, caller: Caller, savedDefault?: string | null, content?: Map<string, Buffer>,
+  ctx: ActiveSource, params: PortableRequest, caller: Caller, savedDefault?: string | null, content?: Map<string, Buffer>, legacySsh = false,
 ) {
   if ("workspace" in params || !params.host) throw new Error("Unsupported or missing destination");
-  const discovery = await authorizedCatalog(ctx, caller, params.profileFrom, params.host);
+  const discovery = await authorizedCatalog(ctx, caller, params.profileFrom, params.host, legacySsh);
   const role = discovery.agents.find(agent => agent.name === params.agent);
   if (!role || !discovery.target) throw new Error("Unauthorized or invalid portable role");
   const sandbox = discovery.target.type === "sandbox";
-  const agent = applyPiProfileDefaults(sandbox ? guestRole(role, params.model) : role);
+  const agent = applyPiProfileDefaults(guestRole(role, params.model, sandbox ? "Sandbox" : "SSH"));
   const policy = portablePolicy(agent, discovery.target, params.cwd);
+  if (legacySsh && !sandbox) {
+    // Pre-capability SSH always omitted optional MCP, even if configured.
+    if (role.modelChain || role.extensions.length || role.requiredMcpServers.length ||
+        role.builtinTools.includes("codemode") || role.subagentAgents.length) throw new Error("Not legacy SSH");
+    delete policy.selection;
+    policy.diagnostics = role.mcpServers.map(name => `Optional MCP unavailable at destination: ${name}`);
+  }
   const model = params.model?.trim() ?? agent.model ?? null;
   if ((params.model !== undefined && !model) || (model && /[\\\x00-\x1f\x7f]|^[/.-]/.test(model))) {
     throw new Error("Invalid portable model");
@@ -1499,7 +1495,7 @@ export async function revalidatePortableLaunch(
   if (!isDeepStrictEqual(fresh, saved)) throw new Error("Portable role, destination or grants changed");
 }
 
-function watchSsh(pi: ExtensionAPI, running: RunningSubagent, first?: Snapshot) {
+function watchSsh(pi: ExtensionAPI, running: RunningSubagent, launch: Awaited<ReturnType<typeof resolvePortableLaunch>>, first?: Snapshot) {
   const { control } = running.ssh!;
   const observe = ({ activity, question }: Snapshot) => {
     if (control.signal.aborted || runningSubagents.get(running.id) !== running) return;
@@ -1515,8 +1511,16 @@ function watchSsh(pi: ExtensionAPI, running: RunningSubagent, first?: Snapshot) 
     runningSubagents.delete(running.id);
     updateWidget();
     const exitCode = result?.code ?? 1;
+    const requirements = [
+      ...(launch.selection?.extensions.map(item => item.package) ?? []),
+      ...(launch.selection?.requiredMcpServers.map(name => "MCP " + name) ?? []),
+      ...(launch.spawnable.length ? ["compatible spawning extension"] : []),
+      launch.model ?? "target model", "protected controls and account access",
+    ];
     const errorMessage = !result ? "SSH control lost. Liveness is unknown. Do not retry automatically."
       : result.expired ? "SSH grace expired. The child stopped and its session was preserved."
+      : result.code && control.route === "pending"
+        ? `${launch.agent} on ${launch.host} failed readiness. Check ${requirements.join(", ")}.`
       : result.code ? control.route === "relay" ? "Parent inference failed or was interrupted. Check the selected model and parent access."
       : "Target Pi failed. Check the selected model, target access and runtime." : undefined;
     const elapsed = Math.floor((Date.now() - running.startTime) / 1000);
@@ -1526,7 +1530,8 @@ function watchSsh(pi: ExtensionAPI, running: RunningSubagent, first?: Snapshot) 
     };
     deliverSubagentMessage(pi, {
       customType: "subagent_result", display: true, details,
-      content: `SSH inference: ${details.route}. ` + (errorMessage
+      content: `SSH inference: ${details.route}. ` + (control.omitted.length ?
+        `Optional MCP unavailable at destination: ${control.omitted.join(", ")}. ` : "") + (errorMessage
         ? `Sub-agent "${running.name}" failed. ${errorMessage}`
         : resolveResultPresentation({ ...details, summary: result?.summary ?? "" }, running.name)),
     }, { triggerTurn: true, deliverAs: "steer" });
@@ -1534,7 +1539,7 @@ function watchSsh(pi: ExtensionAPI, running: RunningSubagent, first?: Snapshot) 
 }
 
 async function runSsh(pi: ExtensionAPI, ctx: ExtensionContext, params: PortableRequest, saved?: SshNameRegistryEntry) {
-  const failure = (reason: string) => denied(new Error(reason + "; no local fallback"));
+  const failure = (reason: string) => denied(new Error(`${params.agent} on ${params.host}: ${reason}; no local fallback`));
   const manager = ctx.sessionManager;
   if (!params.host || !manager?.getSessionFile()) return failure("Missing SSH host or persistent session");
   if (!isMuxAvailable()) return muxUnavailableResult();
@@ -1552,27 +1557,42 @@ async function runSsh(pi: ExtensionAPI, ctx: ExtensionContext, params: PortableR
   let committed = false;
   try {
     const request = { ...params, name };
+    let legacy = false;
     const material = async () => {
       signal.throwIfAborted();
       const content = new Map<string, Buffer>();
-      const { launch, target } = await portableMaterial(ctx, request, currentCaller(), saved?.defaultAppend, content);
+      const { launch, target, chain } = await portableMaterial(ctx, request, currentCaller(), saved?.defaultAppend, content, legacy);
       signal.throwIfAborted();
-      if (target.type !== "ssh" || launch.spawnable.length || !params.task?.trim()) throw new Error();
+      if (target.type !== "ssh" || !params.task?.trim()) throw new Error();
       const { task, ...policy } = launch;
-      return { launch, target, content, policy };
+      return { launch, target, content, policy, chain };
     };
-    const { launch, target, content, policy } = await material();
+    let initial = await material();
     const sessionId = saved?.sessionId ?? randomUUID();
-    const digest = (snapshot: typeof policy, endpoint: string) => fingerprint({ snapshot, parentId, sessionId, endpoint });
-    if (saved && saved.digest !== digest(policy, saved.endpoint)) return failure("SSH role or destination changed");
-    const stage = (bytes: Map<string, Buffer>, endpoint?: string) =>
-      stageSshAssets(target.connection, launch.skills, launch.builtinTools, bytes, signal, { endpoint });
+    const digest = (snapshot: typeof initial.policy, endpoint: string) => fingerprint({ snapshot, parentId, sessionId, endpoint });
+    if (saved && saved.digest !== digest(initial.policy, saved.endpoint)) {
+      if (!initial.policy.selection?.mcpServers.length) return failure("SSH role or destination changed");
+      legacy = true;
+      initial = await material();
+      if (saved.digest !== digest(initial.policy, saved.endpoint)) return failure("SSH role or destination changed");
+    }
+    const { launch, target, content, policy, chain } = initial;
+    const stage = async (bytes: Map<string, Buffer>, endpoint?: string) => {
+      const pin = await stageSshAssets(target.connection, launch.skills, launch.builtinTools, bytes, signal, { endpoint });
+      try {
+        if (launch.selection) {
+          const omitted = await pin.select(launch.selection);
+          launch.diagnostics = omitted.map(name => `Optional MCP unavailable at destination: ${name}`);
+        }
+        return pin;
+      } catch (error) { pin.stop(); throw error; }
+    };
     assets = await stage(content, saved?.endpoint);
     signal.throwIfAborted();
     const endpoint = assets.endpoint!;
     const entry: SshNameRegistryEntry = saved ?? {
       harness: "ssh", host: params.host, agent: launch.agent, parentId, sessionId, endpoint,
-      profileFrom: params.profileFrom ?? null, model: launch.model, cwd: launch.cwd,
+      profileFrom: params.profileFrom ?? null, model: chain ? null : launch.model, cwd: launch.cwd,
       defaultAppend: launch.prompt.defaultAppend, digest: digest(policy, endpoint),
     };
     const verify = async () => {
@@ -1609,15 +1629,18 @@ async function runSsh(pi: ExtensionAPI, ctx: ExtensionContext, params: PortableR
     } catch { /* A viewer failure is never proof of a failed launch. */ }
     startWidgetRefresh();
     startStatusRefresh(pi);
-    watchSsh(pi, running, first);
+    watchSsh(pi, running, launch, first);
     if (live) return submitRunningPiInput(running, params.task);
     return {
       content: [{ type: "text" as const, text: `Sub-agent "${name}" started on ${params.host} (checking target access). Results will be delivered automatically. ` +
+        (chain ? "Selected Pi target " + launch.model + ". " : "") +
         (running.surface ? "" : "Terminal viewer unavailable. ") + launch.diagnostics.join(" ") }],
-      details: { id, name, agent: launch.agent, harness: "pi", status: "started", host: params.host, route: control.route },
+      details: { id, name, agent: launch.agent, harness: "pi", status: "started", host: params.host, route: control.route,
+        ...(chain && { model: launch.model }) },
     };
   } catch (error) {
-    const message = error instanceof Error && /^Missing or incompatible target prerequisite: \w+$/.test(error.message)
+    const message = error instanceof SshCapabilityError || error instanceof Error &&
+      /^(Missing or incompatible target prerequisite: \w+|SSH chain requires .*|SSH extensions require .*)$/.test(error.message)
       ? error.message : "SSH launch or continuation unavailable. Check grants, target, prerequisites and liveness. Do not automatically retry";
     return failure(message);
   } finally {
@@ -1959,38 +1982,20 @@ function applySandboxToParts(
     addPrompt("sysprompt", flag, loadout.identity);
   }
 
-  const runtimeControlPath = join(SUBAGENTS_DIR, "subagent-runtime-control.ts");
-  parts.push("-e", shellEscape(runtimeControlPath));
-
   if ("version" in loadout) {
-    parts.push("--no-extensions", "--no-builtin-tools");
-    if (loadout.grantSpawning) parts.push("-e", shellEscape(SPAWNING_EXTENSION_PATH));
-
-    if (loadout.version === 3 || loadout.version === 4) {
-      if (!loadout.inheritSkills) parts.push("--no-skills");
-      for (const skillPath of loadout.skillPaths) {
-        parts.push("--skill", shellEscape(skillPath));
-      }
-    }
-
-    if (loadout.version !== 1) {
-      const hasMcp = loadout.mcpServerReferences.length > 0;
-      if (hasMcp || loadout.builtinTools.includes("codemode")) {
-        parts.push("-e", shellEscape("builtin:codemode"));
-      }
-      if (hasMcp) {
-        parts.push("-e", shellEscape("builtin:tool-search"));
-        parts.push("-e", shellEscape(join(SUBAGENTS_DIR, "subagent-mcp-control.ts")));
-      }
-    }
-
-    for (const extensionPath of loadout.extensionPaths) {
-      parts.push("-e", shellEscape(extensionPath));
-    }
-    parts.push("-e", shellEscape(join(SUBAGENTS_DIR, "subagent-capability-activation.ts")));
+    const skills = loadout.version === 3 || loadout.version === 4 ? loadout : undefined;
+    const args = capabilityArgs(SUBAGENTS_DIR, "local", {
+      spawning: loadout.grantSpawning ? SPAWNING_EXTENSION_PATH : undefined,
+      skills: skills?.skillPaths, inheritSkills: skills?.inheritSkills,
+      mcp: loadout.version !== 1 && loadout.mcpServerReferences.length > 0,
+      codemode: loadout.version !== 1 && loadout.builtinTools.includes("codemode"),
+      extensions: loadout.extensionPaths,
+    });
+    parts.push(...args.map(arg => arg.startsWith("-") ? arg : shellEscape(arg)));
     return;
   }
 
+  parts.push("-e", shellEscape(join(SUBAGENTS_DIR, "subagent-runtime-control.ts")));
   parts.push("--no-extensions", "--tools", shellEscape(loadout.toolAllowlist));
   for (const extensionPath of loadout.extensionPaths) {
     parts.push("-e", shellEscape(extensionPath));
@@ -3074,7 +3079,7 @@ async function launchSubagent(
     id, name: params.name, agent: params.agent, surface, sessionFile: subagentSessionFile,
     artifactDir, activityFile, sandboxArgs: parts, agentDir: effectiveAgentDir,
     capabilityEnvironment,
-    autoExit: loadout.autoExit, cwd: effectiveCwd, taskDelivery: launchBehavior.taskDelivery, fullTask,
+    model: loadout.model, autoExit: loadout.autoExit, cwd: effectiveCwd, taskDelivery: launchBehavior.taskDelivery, fullTask,
   });
 
   const running: RunningSubagent = {
@@ -3668,6 +3673,9 @@ async function startPreparedModelChain(params: {
 }
 
 export default function subagentsExtension(pi: ExtensionAPI) {
+  if (process.env.PI_SUBAGENT_TREE && process.env.PI_SUBAGENT_DIRECT !== undefined) {
+    process.env.PI_SUBAGENT_SPAWNING_READY = "1";
+  }
   const workspaces = registerWorkspace(pi);
   latestPi = pi;
   // Capture the UI context for widget updates
@@ -3756,6 +3764,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           };
         }
 
+        if (process.env.PI_SUBAGENT_TREE && ("host" in params || "profileFrom" in params || "workspace" in params)) {
+          return denied(new Error("SSH descendants cannot change host or catalog"));
+        }
         if ("host" in params) {
           try {
             if (destination(params.host).type === "sandbox") {
@@ -4648,7 +4659,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
             id, name, agent: loadout.agent, surface, sessionFile: sessionPath, artifactDir,
             activityFile, sandboxArgs: parts, agentDir: loadout.agentDir,
             capabilityEnvironment: buildResumeCapabilityEnvironment(loadout),
-            autoExit, cwd: loadout.cwd, message,
+            model: loadout.model, autoExit, cwd: loadout.cwd, message,
           });
           launchScriptFile = launch.launchScriptFile;
 

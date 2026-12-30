@@ -16,6 +16,7 @@ import {
   statSync,
   type Dirent,
 } from "node:fs";
+import { PROFILE_BUILTIN_TOOLS as BUILTIN_TOOL_VALUES, SPAWNING_TOOLS } from "./capability-rules.ts";
 import { isAlias, isProjectPath } from "./destinations.ts";
 import { translateAgyTools } from "./agy.ts";
 import {
@@ -125,6 +126,8 @@ export interface DiscoverAgentDefinitionsOptions {
   allowedNames?: ReadonlySet<string> | null;
   agentDir?: string;
   portable?: boolean;
+  /** SSH selects declarations here; packages and MCP belong to the target. */
+  declarationsOnly?: boolean;
 }
 
 type AgentFrontmatter = Record<string, unknown>;
@@ -174,22 +177,7 @@ const THINKING_VALUES = new Set([
 const SYSTEM_PROMPT_VALUES = new Set(["append", "replace", "task"]);
 const SESSION_MODE_VALUES = new Set(["standalone", "lineage-only", "fork"]);
 const CLI_VALUES = new Set(["pi", "claude", "agy"]);
-const BUILTIN_TOOL_VALUES = new Set([
-  "read",
-  "write",
-  "edit",
-  "bash",
-  "powershell",
-  "grep",
-  "find",
-  "ls",
-  "codemode",
-]);
-const SPAWNING_TOOL_VALUES = new Set([
-  "subagent",
-  "subagent_message",
-  "subagents_list",
-]);
+const SPAWNING_TOOL_VALUES = new Set<string>(SPAWNING_TOOLS);
 
 function hasOwn(record: AgentFrontmatter, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, key);
@@ -1993,12 +1981,24 @@ export async function discoverAgentDefinitions(
     for (const agent of project.agents) agents.set(agent.name, agent);
   }
 
+  const parsed = [...agents.values()];
+  // On a managed SSH tree resolve only granted children; an unselected
+  // sibling's packages or login are not prerequisites for its parent.
+  const selected = process.env.PI_SUBAGENT_TREE && options.allowedNames
+    ? parsed.filter(role => options.allowedNames!.has(role.name)) : parsed;
+  return resolveDeclarations(selected, options, globalAgentsDir, projectAgentsDir, diagnostics);
+}
+
+async function resolveDeclarations(
+  parsedAgents: ParsedAgentDefinition[], options: DiscoverAgentDefinitionsOptions, globalAgentsDir: string,
+  projectAgentsDir: string | null, diagnostics: AgentDiagnostic[],
+): Promise<AgentDiscoveryResult> {
+  const agentDir = options.agentDir ?? getAgentDir();
   const globalRegistryDir = capabilityRegistryDir(globalAgentsDir);
   const projectRegistryDir = projectAgentsDir ? capabilityRegistryDir(projectAgentsDir) : null;
 
-  const parsedAgents = [...agents.values()];
   let discovered: AgentDefinition[];
-  if (parsedAgents.some((agent) =>
+  if (!options.declarationsOnly && parsedAgents.some((agent) =>
     agent.extensions.length > 0 || agent.modelChain?.some((target) => target.extensions.length > 0)
   )) {
     const catalog = loadPackageCatalog(options, projectAgentsDir);
@@ -2054,7 +2054,7 @@ export async function discoverAgentDefinitions(
     discovered = resolvedSkillAgents;
   }
 
-  if (discovered.some((agent) => agent.mcpServers.length > 0)) {
+  if (!options.declarationsOnly && discovered.some((agent) => agent.mcpServers.length > 0)) {
     const catalog = loadMcpConfigCatalog(options);
     const registrySources = {
       global: loadMcpRegistrySource(globalRegistryDir, "global-registry"),
@@ -2091,6 +2091,45 @@ export async function discoverAgentDefinitions(
     globalAgentsDir,
     projectAgentsDir,
   };
+}
+
+// Find the enabled entry of this package, never an index.ts supplied by the
+// workspace. The installed extension must attest compatibility at startup.
+export async function accountSpawner() {
+  const agentDir = resolve(getAgentDir());
+  const settings = loadPackageCatalog({ cwd: agentDir, agentDir, projectTrusted: false }, null);
+  const registry = loadRegistryPackageCatalog(join(agentDir, "agents"), "global", agentDir);
+  const sources = [...new Set([...registry.projectPackages, ...settings.globalPackages].map(packageSource))];
+  const matches = new Set<string>();
+  for (const source of sources) {
+    const scope = findExactPackage(registry.projectPackages, source) ? "project" : "user";
+    const catalog = scope === "project" ? registry : settings;
+    try {
+      const root = catalog.identityManager.getInstalledPath(source, scope);
+      if (!root || !existsSync(join(root, "package.json"))) continue;
+      if (JSON.parse(readFileSync(join(root, "package.json"), "utf8")).name !== "pi-interactive-subagents") continue;
+    } catch { continue; }
+    const path = "pi-extension/subagents/index.ts";
+    const result = await resolveAccountCapabilities({ extensions: [{ package: source, paths: [path] }],
+      mcpServers: [], requiredMcpServers: [] });
+    const entry = result.agents[0]?.extensionPaths[0];
+    if (entry) matches.add(entry);
+  }
+  return matches.size === 1 ? [...matches][0] : undefined;
+}
+
+// No project or destination cwd participates. Reuse exactly the global and
+// agents-registry package filters, enabled resources and MCP tombstones.
+export function resolveAccountCapabilities(
+  selected: Pick<ParsedAgentDefinition, "extensions" | "mcpServers" | "requiredMcpServers">,
+) {
+  const agentDir = resolve(getAgentDir());
+  const declaration: ParsedAgentDefinition = {
+    name: "ssh", filePath: "ssh", source: "global", skills: [], builtinTools: [],
+    disableModelInvocation: false, subagentAgents: [], ...selected,
+  };
+  return resolveDeclarations([declaration], { agentDir, cwd: agentDir, projectTrusted: false },
+    join(agentDir, "agents"), null, []);
 }
 
 export function formatAgentDiagnostic(entry: AgentDiagnostic): string {

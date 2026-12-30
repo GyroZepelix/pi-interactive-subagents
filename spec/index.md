@@ -43,6 +43,7 @@ Repository-local planning and execution artifacts.
 | [Batch several questions into one ask_question call](./archive/261208-1524-batch-several-questions-into-one-ask-question-call/plan.md) | work-item | completed | 2026-12-08 |
 | [Restore default APPEND_SYSTEM.md for Pi append-mode subagents](./archive/261222-1501-restore-default-append-system-md-for-pi-append-mode-subagents/plan.md) | work-item | completed | 2026-12-22 |
 | [Observe and steer remote or sandboxed subagents](./archive/261227-1548-observe-and-steer-remote-or-sandboxed-subagents/plan.md) | work-item | completed | 2026-12-30 |
+| [Run existing Pi profiles and nested agents on trusted SSH hosts](./archive/261230-2253-run-existing-pi-profiles-and-nested-agents-on-trusted-ssh-hosts/plan.md) | work-item | completed | 2026-12-30 |
 <!-- spec-items:archive:end -->
 
 ## Templates

@@ -92,11 +92,20 @@ try {
   send({ ready: 1, pi, tmux, ...result });
   // Keep the staging pins until the consumer owns its own shared locks or
   // the transaction is abandoned. No persistent service or release unlinks.
-  const first = await read();
+  let first = await read();
   if (first !== "release") {
-    check(data && first?.op === "open");
-    const { serve } = await import(pathToFileURL(join(dir, "ssh-target.ts")).href);
-    await serve({ data, runtime: dir, skills: join(root, result.versions[1]), first, read, send });
+    check(data);
+    const { serve, resolveSelection } = await import(pathToFileURL(join(dir, "ssh-target.ts")).href);
+    let selected;
+    if (first?.op === "select") {
+      selected = resolveSelection(dir, data, first.selection);
+      const { omitted, extension, server, delegation } = selected;
+      send({ omitted, extension, server, delegation });
+      first = await read();
+      check(omitted);
+    }
+    check(first?.op === "open");
+    await serve({ data, runtime: dir, skills: join(root, result.versions[1]), first, read, send, selected });
   }
   process.exit(0);
 } catch {

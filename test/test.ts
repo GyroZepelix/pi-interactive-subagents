@@ -527,6 +527,25 @@ describe("authorized portable roles", () => {
       await assert.rejects(api.authorizeReplay(ctx, snapshot, child), /changed/);
     }));
 
+  it("selects a sole non-fork SSH Pi declaration before resolving target-only packages", () =>
+    fixture(async ({ ctx, params, agents }) => {
+      const target = "  - cli: pi\n    model: remote/test\n    thinking: high\n    system-prompt: replace\n    extensions: [{ package: 'npm:remote-only', paths: ['tools.ts'] }]";
+      const write = (chain: string) => writeAgentFile(agents, "scan.v2", "model-chain:\n" + chain);
+      write("  - { cli: agy, model: other }\n" + target);
+      const launch = await prepare(ctx, params);
+      assert.equal(launch.model, "remote/test");
+      assert.equal(launch.thinking, "high");
+      assert.equal(launch.prompt.mode, "replace");
+      assert.deepEqual(launch.selection.extensions, [{ package: "npm:remote-only", paths: ["tools.ts"] }]);
+      await assert.rejects(prepare(ctx, { ...params, model: launch.model }), /no model override/);
+      for (const cli of ["agy", "pi"]) {
+        write(`  - { cli: ${cli}, model: other }\n` + (cli === "pi" ? target : "  - { cli: pi, model: fork, session-mode: fork }"));
+        await assert.rejects(prepare(ctx, params), /exactly one/);
+      }
+      writeAgentFile(agents, "scan.v2", "extensions: [{ package: '/private/local.ts' }]");
+      await assert.rejects(prepare(ctx, params), /logical package/);
+    }));
+
   it("captures source prompts once and rejects unsupported harness, mode and destination grants", () =>
     fixture(async ({ ctx, params, other, globalDir, agents, set, ssh }) => {
       writeFileSync(join(globalDir, "APPEND_SYSTEM.md"), "global default");
@@ -556,7 +575,7 @@ describe("authorized portable roles", () => {
         assert.equal(next.sessionMode, "standalone");
       }
       for (const host of ["unknown", "user@machine", "constructor", "--proxy", ""]) await assert.rejects(prepare(ctx, { ...params, host }));
-      for (const grant of ["session-mode: fork", "cli: agy", "cli: claude", "builtin-tools: [codemode]", "subagent_hosts: [test]"]) {
+      for (const grant of ["session-mode: fork", "cli: agy", "cli: claude", "subagent_hosts: [test]"]) {
         writeAgentFile(agents, "scan.v2", grant);
         await assert.rejects(prepare(ctx, params));
       }
@@ -585,7 +604,8 @@ describe("authorized portable roles", () => {
         assert.ok(saved.skills.files.some(f => f.path === "explicit/run.sh" && f.executable));
         assert.ok(saved.skills.files.some(f => f.path === "shared/helper"));
         assert.deepEqual(saved.builtinTools, []);
-        assert.match(saved.diagnostics[0], /server/);
+        assert.deepEqual(saved.selection?.mcpServers, ["server"]);
+        assert.deepEqual(saved.diagnostics, []);
         assert.ok(!JSON.stringify(saved).includes(globalDir));
         assert.ok(!JSON.stringify(saved).includes("secret-marker"));
       }
@@ -603,6 +623,8 @@ describe("authorized portable roles", () => {
       await assert.rejects(prepare(ctx, params), /Unsafe/);
       writeAgentFile(agents, "scan.v2", "mcp-servers: [{ name: server, required: true }]");
       await assert.rejects(prepare(ctx, params), /Mandatory/);
+      set({ test: ssh });
+      assert.deepEqual((await prepare(ctx, params)).selection?.requiredMcpServers, ["server"]);
     }));
 });
 

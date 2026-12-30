@@ -16,10 +16,12 @@ import { Box, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { writeFileSync } from "node:fs";
 import { canonicalSession, CONTROL_RUNTIME_ENV, lookupPiBinding } from "./pi-control-binding.ts";
+import { fileURLToPath } from "node:url";
+import { CONTROL_TOOLS, SPAWNING_TOOLS, resolveProfileActiveTools } from "./capability-rules.ts";
 import { servePiControl } from "./pi-control.ts";
 import { installRelay, safeFailure, targetRoute } from "./inference.ts";
 import { createSubagentActivityRecorder } from "./activity.ts";
-import { SUBAGENT_MODEL_CHAIN_ENV } from "./subagent-protocol.ts";
+import { parseMcpServerReferences, SUBAGENT_MODEL_CHAIN_ENV } from "./subagent-protocol.ts";
 import {
   QUESTION_PROTOCOL_VERSION,
   createQuestionId,
@@ -117,11 +119,37 @@ export function findLatestAssistantError(
   return null;
 }
 
+
 export function parseDeniedTools(rawValue: string | undefined): string[] {
   return (rawValue ?? "")
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
+}
+
+// The direct writer is the last control. Require successful factories even
+// for providers/hooks with no tools. MCP discovery is asynchronous in Pi;
+// never activate indirect/hidden tools just to prove they're registered.
+function directReady(pi: ExtensionAPI) {
+  const count = Number(process.env.PI_SUBAGENT_ENTRIES ?? "0");
+  for (let i = 0; i < count; i++) {
+    if (process.env["PI_SUBAGENT_LOADED_" + i] !== "1") return false;
+  }
+  const references = parseMcpServerReferences(process.env.PI_SUBAGENT_MCP_REFERENCES ?? "[]");
+  if (!references || (references.length && process.env.PI_SUBAGENT_MCP_READY !== "1")) return false;
+  const tools = pi.getAllTools();
+  const active = new Set(pi.getActiveTools());
+  const expected = resolveProfileActiveTools(process.env.PI_SUBAGENT_BUILTIN_TOOLS, tools,
+    process.env.PI_SUBAGENT_MCP_SUPPORT_TOOLS);
+  if (!expected || expected.some(name => !active.has(name))) return false;
+  if (tools.some(tool => active.has(tool.name) && tool.sourceInfo.source === "builtin" && !expected.includes(tool.name))) return false;
+  if (!CONTROL_TOOLS.every(name => active.has(name) &&
+      tools.find(t => t.name === name)?.sourceInfo.path === fileURLToPath(import.meta.url))) return false;
+  const spawning = process.env.PI_SUBAGENT_SPAWNING_PATH;
+  if (spawning && (process.env.PI_SUBAGENT_SPAWNING_READY !== "1" || !process.env.PI_SUBAGENT_ALLOWED)) return false;
+  return SPAWNING_TOOLS.every(name => spawning
+    ? active.has(name) && tools.find(t => t.name === name)?.sourceInfo.path === spawning
+    : !tools.some(t => t.name === name));
 }
 
 export default function (pi: ExtensionAPI) {
@@ -195,6 +223,7 @@ export default function (pi: ExtensionAPI) {
     );
   }
 
+  let targetDenied = false;
   let userTookOver = false;
   let agentStarted = false;
   let latestAgentEndMessages: any[] | undefined;
@@ -243,6 +272,23 @@ export default function (pi: ExtensionAPI) {
     toolNames = pi.getAllTools().map((tool) => tool.name).sort();
     denied = parseDeniedTools(deniedToolsValue);
     renderWidget(ctx, null);
+    if (process.env.PI_SUBAGENT_TREE && process.env.PI_SUBAGENT_DIRECT === undefined) {
+      // A server-local child has no inference channel. Fail even autonomous
+      // attempts before initial input instead of leaving Pi at a login prompt.
+      try {
+        if (!ctx.model || await targetRoute(ctx.modelRegistry, ctx.model, process.env.PI_SUBAGENT_TARGET_MODEL ?? "") !== "direct") {
+          throw new Error();
+        }
+      } catch {
+        targetDenied = true;
+        try {
+          if (sessionFile) writeFileSync(sessionFile + ".exit", JSON.stringify({
+            type: "error", errorMessage: "Target model or account access unavailable", stopReason: "error",
+          }));
+        } finally { ctx.shutdown(); }
+        return;
+      }
+    }
     if (runtime === undefined) return;
     const binding = sessionFile && lookupPiBinding(sessionFile, runtime);
     const file = ctx.sessionManager.getSessionFile();
@@ -254,8 +300,7 @@ export default function (pi: ExtensionAPI) {
     if (selected !== undefined) {
       try {
         const model = ctx.model;
-        const expected = [...parseDeniedTools(process.env.PI_SUBAGENT_BUILTIN_TOOLS), "ask_question"].sort();
-        if (!model || JSON.stringify(pi.getActiveTools().sort()) !== JSON.stringify(expected)) throw new Error();
+        if (!model || !directReady(pi)) throw new Error();
         const route = await targetRoute(ctx.modelRegistry, model, selected);
         if (!route) throw new Error();
         if (route === "relay") inference = installRelay(ctx.modelRegistry, model);
@@ -280,6 +325,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("input", (event) => {
+    if (targetDenied) return { action: "handled" };
     const parsed = parseQuestionAnswer((event as any).text ?? "");
     if (parsed.private) {
       // Contain old envelopes even on socket runs, without allowing the

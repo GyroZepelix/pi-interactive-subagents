@@ -44,7 +44,7 @@ try {
   f.role("read");
   const [{ assets: first }, { assets: second }] = await Promise.all([f.prepare(), f.prepare()]);
   const transfers = [first.sent.length, second.sent.length].sort((a,b) => a-b);
-  assert.deepEqual(transfers, process.env.A6_WARM_RETRY === "1" ? [0, 0] : [0, 19]);
+  assert.deepEqual(transfers, process.env.A6_WARM_RETRY === "1" ? [0, 0] : [0, 26]);
   assert.equal(first.runtimeDir, second.runtimeDir);
   assert.equal(first.skillDir, second.skillDir);
   console.log(first.pi, first.tmux, "pwsh denied, concurrent transfers:", transfers);

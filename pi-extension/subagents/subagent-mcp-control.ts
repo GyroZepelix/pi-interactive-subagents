@@ -3,6 +3,9 @@ import {
   type ExtensionAPI,
   type LoadedMcpConfig,
 } from "@earendil-works/pi-coding-agent";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { verifyMcpServerReferences } from "./mcp-config.ts";
 import {
   parseMcpServerReferences,
@@ -37,7 +40,33 @@ export default function (pi: ExtensionAPI) {
     pi.registerMcpServer(server.name, server.config);
   }
 
-  return createMcpExtension({
-    loadConfig: () => EMPTY_MCP_CONFIG,
-  })(pi);
+  const loaded = createMcpExtension({ loadConfig: () => EMPTY_MCP_CONFIG })(pi);
+  if (process.env.PI_SUBAGENT_DIRECT !== undefined) {
+    // Pi starts MCP connections asynchronously. Wait for actual registration
+    // without activating indirect tools. Only this registering extension may
+    // unregister an unavailable optional server. Pin omissions across replay.
+    pi.on("session_start", async () => {
+      const file = process.env.PI_SUBAGENT_SESSION + ".omitted";
+      const required = new Set(process.env.PI_SUBAGENT_REQUIRED_MCP?.split(","));
+      const path = fileURLToPath(import.meta.url);
+      const pending = new Set(references.map(ref => ref.name));
+      const end = Date.now() + 10000;
+      do {
+        const tools = pi.getAllTools();
+        for (const name of pending) {
+          const prefix = "mcp__" + name.replaceAll("-", "_") + "__";
+          if (tools.some(tool => tool.name.startsWith(prefix) && tool.sourceInfo.path === path)) pending.delete(name);
+        }
+        if (!pending.size) break;
+        await delay(50);
+      } while (Date.now() < end);
+      if ([...pending].some(name => required.has(name))) return;
+      for (const name of pending) pi.unregisterMcpServer(name);
+      const omitted = JSON.stringify([...pending]);
+      if (!existsSync(file)) writeFileSync(file, omitted, { mode: 0o600, flag: "wx" });
+      else if (readFileSync(file, "utf8") !== omitted) return;
+      process.env.PI_SUBAGENT_MCP_READY = "1";
+    });
+  }
+  return loaded;
 }

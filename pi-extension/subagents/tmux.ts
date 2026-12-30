@@ -21,14 +21,17 @@ import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 const execFileAsync = promisify(execFile);
 
 // ── Surface handles and transport ──
 
 /** Fixed per-user private socket name for detached subagent panes. */
-export const DETACHED_TMUX_SOCKET = "pi-subagents";
+// SSH detached sessions stay on this writer's own server. Its environment
+// predates the root Pi, so children cannot inherit root relay/control state.
+const managedTree = process.env.PI_SUBAGENT_TREE;
+export const DETACHED_TMUX_SOCKET = managedTree ? "pi-" + basename(managedTree) : "pi-subagents";
 
 export type SurfaceKind = "split" | "detached";
 
@@ -378,12 +381,25 @@ export function sendLongCommand(
   if (options?.scriptPreamble) {
     scriptParts.push(options.scriptPreamble.trimEnd());
   }
+  if (managedTree) {
+    // All harnesses, fallback attempts and resumes pass through this gate.
+    // Register the foreground bash job (PGID, Linux start ticks, pane) first.
+    // A racing close either sees our record or prevents command execution.
+    scriptParts.push(
+      `export PI_SUBAGENT_TREE=${shellEscape(managedTree)}`,
+      'read -ra job < /proc/$$/stat || exit 1',
+      '[[ ${job[4]} == $$ && $TMUX_PANE =~ ^%[0-9]+$ ]] || exit 1',
+      'mkdir -m 700 -- "$PI_SUBAGENT_TREE/$$-${job[21]}-$TMUX_PANE" || exit 1',
+      '[[ ! -e "$PI_SUBAGENT_TREE/closed" ]] || exit 1',
+    );
+  }
   scriptParts.push(command);
 
   writeFileSync(scriptPath, scriptParts.join("\n") + "\n", {
     mode: 0o755,
   });
-  sendCommand(surface, `bash ${shellEscape(scriptPath)}`);
+  // A failed admission must not strand the watcher at a shell prompt.
+  sendCommand(surface, `bash ${shellEscape(scriptPath)}${managedTree ? " || exit 1" : ""}`);
   return scriptPath;
 }
 

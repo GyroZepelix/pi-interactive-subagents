@@ -18,6 +18,8 @@
 | `pi-extension/subagents/activity.ts` | Versioned activity snapshot schema, validation, and atomic recorder. |
 | `pi-extension/subagents/status.ts` | Strict status config and the starting/active/waiting/stalled/running state machine. |
 | `pi-extension/subagents/subagent-runtime-control.ts` | Child-side tools widget, auto-exit decisions, activity events, protected `ask_question`, and parent-question signaling. |
+| `pi-extension/subagents/capability-rules.ts` | Shared local and SSH command order, protected tool names and profile activation policy. |
+| `pi-extension/subagents/ssh-resolve.ts` | Target-only Pi package and MCP resolution using account settings and the global agents registry. |
 | `pi-extension/subagents/subagent-capability-activation.ts` | Child-only lifecycle control (last locally, before runtime control on SSH) that activates selected Pi built-ins, required MCP support, and declared extension tools without promoting indirect/hidden MCP tools. |
 | `pi-extension/subagents/subagent-mcp-control.ts` | Protected child-only filtered MCP loader that verifies selected source/digests, reserves names, and invokes Pi's MCP runtime with ambient discovery empty. |
 | `pi-extension/subagents/subagent-protocol.ts` | Shared private launch protocol constants used without importing child extension registration into the parent. |
@@ -33,7 +35,7 @@
 
 The main extension registers these parent-session interfaces (`pi-extension/subagents/index.ts`):
 
-- `subagent` requires `agent` and `task`; `name`, `model` and `cwd` are optional. A configured SSH `host` accepts flat Pi roles. A sandbox also accepts a chain with exactly one non-fork Pi target, without a model override. Only a main-session sandbox launch accepts `workspace` (`snapshot`, `empty` or a controlled ID). Both spawn and `subagents_list` accept `profileFrom`. Listing rejects `host` and `workspace`. No local fallback.
+- `subagent` requires `agent` and `task`; `name`, `model` and `cwd` are optional. A configured SSH or sandbox `host` accepts flat non-fork Pi roles or a chain with exactly one non-fork Pi target, without a chain model override. Only a main-session sandbox launch accepts `workspace` (`snapshot`, `empty` or a controlled ID). Both spawn and `subagents_list` accept `profileFrom`. Listing rejects `host` and `workspace`. No local fallback.
 - `subagent_message`: steers a running named agent or autonomously resumes its finished session.
 - `subagents_list`: lists visible discovered profiles.
 - `subagent_workspace`: main-only file control by ID, separate from launch. List before adopting inactive work in the same trusted project. Cross-project transfer needs fresh TUI approval; untrusted scratch stays session-bound. Removal can discard unexported work without confirmation (`pi-extension/subagents/workspace.ts`, `workspace.py`).

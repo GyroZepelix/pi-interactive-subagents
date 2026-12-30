@@ -1,5 +1,4 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { fileURLToPath } from "node:url";
 import {
   SUBAGENT_BUILTIN_TOOLS_ENV,
   SUBAGENT_CAPABILITY_VERSION_ENV,
@@ -12,70 +11,8 @@ export {
   SUBAGENT_MCP_SUPPORT_TOOLS_ENV,
 } from "./subagent-protocol.ts";
 
-const PROFILE_BUILTIN_TOOLS = new Set([
-  "read",
-  "write",
-  "edit",
-  "bash",
-  "powershell",
-  "grep",
-  "find",
-  "ls",
-  "codemode",
-]);
-const MCP_SUPPORT_TOOLS = ["codemode", "tool-search"] as const;
-const MCP_CONTROL_PATH = fileURLToPath(new URL("./subagent-mcp-control.ts", import.meta.url));
-
-interface AvailableTool {
-  name: string;
-  sourceInfo?: { source?: string; path?: string };
-}
-
-function parseSupportTools(raw: string | undefined): string[] {
-  if (raw === undefined || raw === "") return [];
-  const requested = raw.split(",");
-  return requested.join(",") === MCP_SUPPORT_TOOLS
-    .filter((tool) => requested.includes(tool))
-    .join(",")
-    ? requested.map((tool) => tool === "tool-search" ? "tool_search" : tool)
-    : [];
-}
-
-function isMcpControlTool(tool: AvailableTool): boolean {
-  return tool.sourceInfo?.path === MCP_CONTROL_PATH;
-}
-
-/**
- * Resolve the initial active tool names for a profile-capability child.
- * Undefined preserves launches that do not opt into this private protocol.
- * Malformed private input fails closed to extension tools only.
- */
-export function resolveProfileActiveTools(
-  rawBuiltinTools: string | undefined,
-  availableTools: readonly AvailableTool[],
-  rawMcpSupportTools?: string,
-  currentlyActiveTools: readonly string[] = [],
-): string[] | null {
-  if (rawBuiltinTools === undefined) return null;
-
-  const requested = rawBuiltinTools === "" ? [] : rawBuiltinTools.split(",");
-  const validRequest =
-    requested.every((name) => PROFILE_BUILTIN_TOOLS.has(name)) &&
-    new Set(requested).size === requested.length;
-  const selectedBuiltins = validRequest ? requested : [];
-  const supportTools = parseSupportTools(rawMcpSupportTools);
-  const extensionTools = availableTools
-    .filter((tool) => tool.sourceInfo?.source !== "builtin" && !isMcpControlTool(tool))
-    .map((tool) => tool.name)
-    .filter(Boolean);
-
-  return [...new Set([
-    ...selectedBuiltins,
-    ...supportTools,
-    ...currentlyActiveTools,
-    ...extensionTools,
-  ])];
-}
+import { isMcpControlTool, resolveProfileActiveTools, type AvailableTool } from "./capability-rules.ts";
+export { resolveProfileActiveTools } from "./capability-rules.ts";
 
 /**
  * Child-only activation control. The launcher places this extension after all

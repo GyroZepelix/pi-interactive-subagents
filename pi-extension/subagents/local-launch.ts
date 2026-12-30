@@ -114,7 +114,14 @@ export function buildArtifactPath(opts: {
   );
 }
 
+function piCommandArgs(sessionFile: string, sandboxArgs: readonly string[]) {
+  const restricted = process.env.PI_SUBAGENT_TREE
+    ? ["--no-approve", "--no-mcp", "--no-prompt-templates", "--no-context-files"] : [];
+  return ["pi", ...restricted, "--session", shellEscape(sessionFile), ...sandboxArgs];
+}
+
 interface PiCommand {
+  model?: string | null;
   id: string;
   name: string;
   agent?: string | null;
@@ -138,7 +145,7 @@ export function sendPiSpawn(options: PiCommand & {
     id, name, agent, surface, sessionFile, artifactDir, activityFile, sandboxArgs,
     agentDir, capabilityEnvironment, autoExit, cwd, taskDelivery, fullTask,
   } = options;
-  const parts = ["pi", "--session", shellEscape(sessionFile), ...sandboxArgs];
+  const parts = piCommandArgs(sessionFile, sandboxArgs);
   // Build env prefix: subagent identity + config dir propagation + spawn allowlist
   const envParts: string[] = [];
 
@@ -146,6 +153,7 @@ export function sendPiSpawn(options: PiCommand & {
     envParts.push(`PI_CODING_AGENT_DIR=${shellEscape(agentDir)}`);
   }
   envParts.push(...capabilityEnvironment);
+  if (process.env.PI_SUBAGENT_TREE) envParts.push(`PI_SUBAGENT_TARGET_MODEL=${shellEscape(options.model ?? "")}`);
   envParts.push(`PI_SUBAGENT_NAME=${shellEscape(name)}`);
   if (agent) {
     envParts.push(`PI_SUBAGENT_AGENT=${shellEscape(agent)}`);
@@ -218,7 +226,7 @@ export function sendPiResume(options: PiCommand & { message: string }) {
     id, name, agent, surface, sessionFile, artifactDir, activityFile, sandboxArgs,
     agentDir, capabilityEnvironment, autoExit, cwd, message,
   } = options;
-  const parts = ["pi", "--session", shellEscape(sessionFile), ...sandboxArgs];
+  const parts = piCommandArgs(sessionFile, sandboxArgs);
   let resumeMsgFile: string | undefined;
   if (message) {
     resumeMsgFile = buildArtifactPath({
@@ -240,6 +248,7 @@ export function sendPiResume(options: PiCommand & { message: string }) {
   const resumeEnvParts: string[] = [];
   resumeEnvParts.push(`PI_CODING_AGENT_DIR=${shellEscape(agentDir)}`);
   resumeEnvParts.push(...capabilityEnvironment);
+  if (process.env.PI_SUBAGENT_TREE) resumeEnvParts.push(`PI_SUBAGENT_TARGET_MODEL=${shellEscape(options.model ?? "")}`);
   if (agent) {
     resumeEnvParts.push(`PI_SUBAGENT_AGENT=${shellEscape(agent)}`);
   }

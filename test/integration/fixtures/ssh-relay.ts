@@ -18,7 +18,9 @@ export default function synthetic(pi: ExtensionAPI) {
         const stream = createAssistantMessageEventStream();
         const last = context.messages.at(-1)!;
         const text = JSON.stringify(last.content);
-        const op = ["slow-a8", "ask-a8", "answer-a8", "retry-a8", "replace-a8", "continue-a8"].find(s => text.includes(s));
+        const op = text.includes("noauth") && text.includes("launched") ? "ack-child"
+          : text.includes("noauth") && text.includes("failed") ? "failed-child"
+          : ["nest-a8", "slow-a8", "ask-a8", "answer-a8", "retry-a8", "replace-a8", "continue-a8"].find(s => text.includes(s));
         const valid = provider === "relay" && model.id === "stream" && model.baseUrl.endsWith("/parent") &&
           options?.apiKey === "PARENT-SENTINEL" && JSON.stringify(context.messages).includes("ROLE-A8");
         record(valid && op ? op : "unexpected");
@@ -33,8 +35,11 @@ export default function synthetic(pi: ExtensionAPI) {
             stream.push({ type: "error", reason: abort ? "aborted" : "error", error });
           } else {
             const ask = op === "ask-a8";
-            partial.stopReason = ask ? "toolUse" : "stop";
-            partial.content = ask ? [{ type: "toolCall", id: "ask_8", name: "ask_question", arguments: { question: "Proceed A8?" } }]
+            const nest = op === "nest-a8";
+            partial.stopReason = ask || nest ? "toolUse" : "stop";
+            partial.content = nest ? [{ type: "toolCall", id: "nest_8", name: "subagent", arguments: { agent: "noauth", task: "no-borrow" } }]
+              : op === "failed-child" ? [{ type: "text", text: "no-borrow" }]
+              : ask ? [{ type: "toolCall", id: "ask_8", name: "ask_question", arguments: { question: "Proceed A8?" } }]
               : [{ type: "text", text: `finished-${op}` }];
             stream.push({ type: "done", reason: partial.stopReason, message: partial });
           }
