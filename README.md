@@ -256,9 +256,51 @@ Chain targets support only `cli: agy` and `cli: pi`. Shared built-ins are limite
 | `subagent` | Launch a configured agent asynchronously in a tmux pane |
 | `subagent_message` | Steer a running child or resume a finished child by runtime name |
 | `subagents_list` | List valid visible global and trusted project profiles, plus diagnostics |
+| `subagent_workspace` | Main sessions only: manage private files, ownership and on-demand exports by ID |
 | `ask_question` | Child-only tool for asking the parent its open questions in one call and waiting for its reply |
 
 There is also a `/subagent <agent> <task>` command.
+
+### Private workspaces
+
+`subagent_workspace` is independent of launch. It needs a Unix host with
+`/usr/bin/python3` 3.9+ (standard library, descriptor-relative operations and
+`flock`), plus `/usr/bin/git` 2.30+ for snapshots and patches. These are
+checked on demand; no auto-install, PATH fallback or change to local/SSH
+prerequisites. Use a canonical project directory and separate local storage:
+`$XDG_DATA_HOME/dgjalic/pi-interactive-subagents/` (default under
+`~/.local/share`). Keep this directory private (0700), outside the project,
+Pi and package. Only `workspaces/<id>/workspace/` holds working files.
+
+```typescript
+subagent_workspace({ action: "create" }); // or mode: "empty"
+subagent_workspace({ action: "list" });
+subagent_workspace({ action: "adopt", id, generation }); // generation from list
+subagent_workspace({ action: "write", id, path: "input.txt", version: "new", content: "example" });
+subagent_workspace({ action: "inspect", id });
+subagent_workspace({ action: "export", id, patch: true, artifacts: ["input.txt"] });
+```
+
+A trusted Git root defaults to a snapshot of current tracked files plus
+ignored or untracked extras selected by root `.worktreeinclude` (Git ignore
+patterns). No live checkout access. Links, Git internals and common sensitive
+paths such as `.env`, `.ssh`, `.pi`, key files and credentials are excluded.
+These checks cannot recognize arbitrary secrets: review your inputs or use
+empty mode. Non-Git and untrusted roots default to empty; untrusted scratch
+stays bound to its session. A replacement main session in the same trusted
+project can adopt inactive work. Across projects, `adopt` by exact ID needs
+interactive TUI confirmation. Adoption transfers file control, not chat.
+
+Use `ls`, `mkdir`, `rmdir` (empty), `read`, `write`, `move` (`to`) and
+`unlink` on relative paths. For existing files supply the latest `read`
+version before changing them. Use `base64: true` for binary content.
+On conflict re-read. Exports are independent copies under `exports/<id>/`:
+request a binary-capable Git patch against the initial files and/or selected
+artifacts. Check `hostDrift` before integration; unavailable comparisons are
+not proof of safety. Nothing is applied automatically. Treat files as
+untrusted. Work persists indefinitely. **`remove` with an ID permanently
+deletes the controlled inactive workspace without confirmation, even if not
+exported.** It does not delete exports. Active or uncertain records fail closed.
 
 ### Spawn
 

@@ -915,3 +915,69 @@ Local extension order, path-based replay and pane completion rules on this page 
 - **Session evidence or selection reason:** The cold assertion failed on incremental reuse; the confirmed warm retry sent no files.
 - **Expected future benefit:** Avoid misdiagnosing partial reuse as corruption or resetting a valid cache.
 - **Why this tier:** Specific to the bootstrap test.
+
+## Gamemaster checkpoint: 261227-1548-observe-and-steer-remote-or-sandboxed-subagents/04.01
+
+Date: 2026-12-30
+Dream log: [2026-12-30-2023-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md](../2026-12-30-2023-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md)
+Outcome: retained learning
+
+### D1. Storage boundary
+
+- **Exact written text:**
+
+```markdown
+- Pi sessions and artifacts retain conversation state. Private workspaces and independent exports instead persist under `storageRoots().data` in XDG data storage. Regular Pi also claims `<session>.control` beside the session and uses private runtime storage for its socket and owner record, with a short per-user fallback when `XDG_RUNTIME_DIR` is absent or too long (`pi-extension/subagents/{session,pi-control-binding,destinations,workspace}.ts`).
+```
+
+- **Destination and classification:** `wiki/overview.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/overview.md:16` "Durable state stays in Pi session and artifact directories" - This excluded the XDG store.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The tests reopened private work and preserved exports after removal.
+- **Expected future benefit:** Look outside Pi artifacts for retained files.
+- **Why this tier:** Corrects the runtime overview.
+
+### D2. Main-only management
+
+- **Exact written text:**
+
+```markdown
+- `subagent_workspace`: main-only file control by ID, separate from launch. List before adopting inactive work in the same trusted project. Cross-project transfer needs fresh TUI approval; untrusted scratch stays session-bound. Removal can discard unexported work without confirmation (`pi-extension/subagents/workspace.ts`, `workspace.py`).
+```
+
+- **Destination and classification:** `wiki/map.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/map.md:36` "both reject `workspace`" - This describes launch and listing, not file management.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** SDK registration and adoption denials passed.
+- **Expected future benefit:** Use the right tool and authority for takeover.
+- **Why this tier:** A public interface belongs in the map.
+
+### D3. Tree and writer lifetimes
+
+- **Exact written text:**
+
+```markdown
+- **Keep the workspace tree lease until confirmed shutdown.** Expose only `workspace/`, not its baseline or metadata. Pair every possible writer, including descendants, with `beginWrite()` and its release callback. `stopped()` rejects outstanding writers; a live tree blocks adoption and removal (`pi-extension/subagents/workspace.ts`, `workspace.py`, `test/workspace.test.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/data-ownership.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/architecture/data-ownership.md:12` "Hand off both cache locks before releasing staging." - SSH cache locks do not govern workspace idleness.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** Two writers blocked stop until both released; active removal failed.
+- **Expected future benefit:** Avoid declaring a live project idle.
+- **Why this tier:** Specific to workspace ownership.
+
+### D4. Workspace checks
+
+- **Exact written text:**
+
+```markdown
+| `node --test test/workspace.test.ts` | Snapshot, file conflicts, leases, adoption, export and removal, not live guest isolation. | Run separately from `npm test` with disposable HOME/XDG and Git fixtures. The helper uses `/usr/bin/python3` 3.9+ with Unix descriptor operations and `flock`; snapshots and patches need `/usr/bin/git` 2.30+ (`README.md`). |
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/development.md:14` "Unit and source-level regression suite in `test/test.ts`." - It omits the separate workspace suite.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** The isolated suite exercised the real helper and simulated guest writes.
+- **Expected future benefit:** Test destructive paths separately without overstating coverage.
+- **Why this tier:** Suite prerequisites belong with verification tiers.

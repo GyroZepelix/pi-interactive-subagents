@@ -7975,6 +7975,21 @@ describe("subagent interruption", () => {
     };
   }
 
+  it("keeps workspace management out of descendant registrations and rejects unsupported launches", async () => {
+    const { api, registeredTools } = createMockExtensionApi();
+    subagentsModule.default(api);
+    assert.ok(registeredTools.some(tool => tool.name === "subagent_workspace"));
+    withEnv({ PI_SUBAGENT_ALLOWED: "reader" }, () => {
+      const child = createMockExtensionApi();
+      subagentsModule.default(child.api);
+      assert.ok(!child.registeredTools.some(tool => tool.name === "subagent_workspace"));
+    });
+    const spawn = registeredTools.find(tool => tool.name === "subagent");
+    const denied = await spawn.execute("test", { agent: "reader", task: "test", workspace: "empty" },
+      undefined, undefined, createMockContext());
+    assert.match(denied.details.error, /not available/);
+  });
+
   it("registers subagent_message and not the old interrupt/resume tools", () => {
     const { api, registeredTools } = createMockExtensionApi();
     (subagentsModule as any).default(api);

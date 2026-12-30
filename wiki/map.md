@@ -36,6 +36,7 @@ The main extension registers these parent-session interfaces (`pi-extension/suba
 - `subagent`: requires `agent` and `task`; accepts `name`, `model`, `cwd` and a configured SSH `host` for flat Pi roles. Both spawn and `subagents_list` accept `profileFrom`. Listing rejects `host`; both reject `workspace`. Unsupported destinations never fall back to local execution.
 - `subagent_message`: steers a running named agent or autonomously resumes its finished session.
 - `subagents_list`: lists visible discovered profiles.
+- `subagent_workspace`: main-only file control by ID, separate from launch. List before adopting inactive work in the same trusted project. Cross-project transfer needs fresh TUI approval; untrusted scratch stays session-bound. Removal can discard unexported work without confirmation (`pi-extension/subagents/workspace.ts`, `workspace.py`).
 - `/subagent <agent> <task>`: converts a command into a spawn request.
 - `/subagent-control [JSON]`: lists this parent's live regular Pi runs. Read and steer require the exact name and run; answer also requires the pending question ID. No orphan lookup or resume. Request parsing and transcript access live in `pi-extension/subagents/human-control.ts`.
 - Renderers for subagent results, status transitions, and questions.

@@ -4,7 +4,7 @@ Plan: `../plan.md`
 Mode: sliced
 Assurance: high - remote inference uses provider authority, guest isolation protects personal files and credentials, and autonomous deletion can lose unexported work.
 Review tier: high - scoped checks and focused review per slice; separate Standards and Spec reviews at each segment boundary, expanded to whole-plan scope at the final gate.
-Current: `04.01`
+Current: `04.02`
 Expected implementation sessions: 12
 Implementation starting checkpoint: `439843f47b6671059ca971a16a015a0707558964`
 
@@ -130,11 +130,11 @@ Boundary 03.03 -> 04.01: Separate account choice, billing and duplicate-delivery
 ### T04: Deliver retained sandbox workspaces and verify the whole system
 
 Depends on: T03
-Segment starting checkpoint: unrecorded
+Segment starting checkpoint: `999c1a69a10801fed36d1f619a5ba85881734f89`
 Segment acceptance: A confined delegation tree uses a persistent private project. Browser, export, autonomous cleanup, failure isolation and end-to-end compatibility have evidence.
 Segment gate: Require local integrated proof, documented Wolfram experiment disposition, documentation and package checks. Expand both final reviews to the entire contract. Focused slice review plus separate Standards and Spec final-segment and whole-plan reviews.
 
-- [ ] 04.01: Manage private snapshots, export and removal (packet: `./04-01-workspace-lifecycle.md`)
+- [x] 04.01: Manage private snapshots, export and removal (packet: `./04-01-workspace-lifecycle.md`)
 
 Boundary 04.01 -> 04.02: Prove input boundaries and destructive cleanup independently before attaching a live guest.
 

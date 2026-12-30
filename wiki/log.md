@@ -568,3 +568,12 @@ Use this shape for new entries:
 - Disposition: SUPERSEDE `wiki/architecture/messaging-and-resume.md` "Each connection carries one versioned command of at most 64 KiB" - The original limit remains for input, not for the inference exchange.
 - Verification: compared current code, SDK auth results, cold and warm cache checks and the combined lifecycle proof. Checked wiki metrics and memory safety.
 - Notes: synthetic inference only. No observation, routing or ingest checkpoint change.
+
+## [2026-12-30] dream | Private workspace ownership and checks
+
+- Trigger: Gamemaster checkpoint for retained workspace management, slice 04.01.
+- Inputs: `pi-extension/subagents/{index,destinations,workspace}.ts`, `workspace.py`, `test/workspace.test.ts`, `README.md` and completed packet evidence.
+- Wiki pages changed: `wiki/overview.md`, `wiki/map.md`, `wiki/architecture/data-ownership.md`, `wiki/conventions/development.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
+- Disposition: SUPERSEDE `wiki/overview.md` "Durable state stays in Pi session and artifact directories" - Private projects and exports use separate XDG data storage.
+- Verification: traced registration, store ownership, lease rejection and package prerequisites against working-tree source and isolated tests.
+- Notes: no live guest enforcement claim, observation, routing or ingest checkpoint change.

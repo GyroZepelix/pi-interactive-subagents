@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { authorizedCatalog, childProjectTrusted, fingerprint, type ActiveSource, type Authority, type Caller } from "./authority.ts";
 import { portablePolicy, portableSkills } from "./portable.ts";
+import { registerWorkspace } from "./workspace.ts";
 import { stageSshAssets } from "./ssh-bootstrap.ts";
 import { bindInference } from "./inference-relay.ts";
 import { SshControl, viewer, type Snapshot } from "./ssh-control.ts";
@@ -3475,6 +3476,7 @@ async function startPreparedModelChain(params: {
 }
 
 export default function subagentsExtension(pi: ExtensionAPI) {
+  registerWorkspace(pi);
   latestPi = pi;
   // Capture the UI context for widget updates
   pi.on("session_start", (_event, ctx) => {
