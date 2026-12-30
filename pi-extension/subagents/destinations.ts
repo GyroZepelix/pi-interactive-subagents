@@ -21,7 +21,7 @@ export function isProjectPath(value: unknown): value is string {
     value === value.trim() && !/[\x00-\x1f\x7f]/.test(value);
 }
 
-export type Destination = ({ type: "ssh"; connection: string } | { type: "sandbox"; image: string }) & {
+export type Destination = ({ type: "ssh"; connection: string; graceSeconds?: number } | { type: "sandbox"; image: string }) & {
   inheritSkills?: "none" | "all" | string[];
   /** Skill name -> explicitly approved sibling support directories. */
   support?: Record<string, string[]>;
@@ -39,7 +39,10 @@ function validDestination(value: unknown): value is Destination {
   if (!record(value) || (value.type !== "ssh" && value.type !== "sandbox")) return false;
   const field = value.type === "ssh" ? "connection" : "image";
   const { inheritSkills, support } = value;
-  return Object.keys(value).every(key => ["type", field, "inheritSkills", "support"].includes(key)) &&
+  const grace = value.graceSeconds;
+  return Object.keys(value).every(key => ["type", field, "inheritSkills", "support"].includes(key) ||
+      (value.type === "ssh" && key === "graceSeconds")) &&
+    (grace === undefined || (typeof grace === "number" && Number.isSafeInteger(grace) && grace >= 5 && grace <= 86400)) &&
     isAlias(value[field]) &&
     (inheritSkills === undefined || inheritSkills === "none" || inheritSkills === "all" || names(inheritSkills)) &&
     (support === undefined || (record(support) && Object.entries(support).every(([name, dirs]) => isAlias(name) && names(dirs))));

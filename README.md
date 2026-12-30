@@ -276,7 +276,7 @@ subagent({ agent: "implementer", name: "dark-mode", task: "Implement the toggle"
 | `cwd` | No | Non-empty working-directory override, trimmed and resolved from the active context when relative |
 | `profileFrom` | No | Canonical trusted project root for flat Pi profiles, also accepted by `subagents_list` |
 
-See [alternate catalogs](docs/agent-definitions.md#alternate-catalogs-and-destination-preflight) for source prompt selection and nested grants. The reserved `host` and `workspace` selectors are rejected until execution support is available. There is no local fallback.
+See [alternate catalogs](docs/agent-definitions.md#alternate-catalogs-and-destination-preflight) for source prompt selection and nested grants. For a flat Pi role, `host` selects a [configured SSH destination](docs/agent-definitions.md#ssh-bootstrap-and-control) with direct target inference. `workspace` and sandbox execution remain unavailable. There is no local fallback.
 
 Spawn errors identify invalid profile files and explain where to create global or project profiles when none are available.
 
@@ -378,7 +378,7 @@ npm test
 node --test --test-concurrency=1 test/integration/mcp-capability.test.ts
 node --test test/integration/pi-control.test.ts
 node --test test/integration/human-control.test.ts  # tmux, Python 3 PTY, offline Pi CLI
-node --test test/ssh-bootstrap.test.ts  # simulated transport, Python 3, no SSH access
+node --test test/ssh-bootstrap.test.ts test/ssh-control.test.ts  # simulated transport, Python 3, no SSH access
 npm pack --dry-run --json
 git diff --check
 ```
@@ -398,7 +398,7 @@ The lifecycle suite invokes configured models and may consume time and money. Ru
 node --test --test-concurrency=1 test/integration/subagent-lifecycle.test.ts
 ```
 
-The [internal bootstrap](docs/agent-definitions.md#ssh-bootstrap-boundary-internal-only)
+The [SSH bootstrap](docs/agent-definitions.md#ssh-bootstrap-and-control)
 proof is separate from the test glob. Only with explicit approval, configure
 `a6-fixture` as a disposable Linux SSH account with a fresh home, default
 cache, no bridge, no PowerShell and no credentials for inference. Run
@@ -406,6 +406,18 @@ cache, no bridge, no PowerShell and no credentials for inference. Run
 clean environment. It writes and reclaims test cache versions and loads
 explicit controls in offline Pi RPC. Dispose of the fixture afterward. Never
 point this test at an existing work account.
+
+The separate `test/integration/ssh-lifecycle.ts` proof also requires explicit
+approval. Use an isolated, network-disabled disposable Linux container with
+a fresh `node` account and the same prerequisites, plus a pinned stdio-only
+SSH alias `a7-fixture`. Run `test/integration/fixtures/ssh-provider.mjs` as
+that account with `APPROVED_A7_PROVIDER=synthetic` to create test settings
+and a synthetic loopback endpoint. Then run
+`APPROVED_A7_SSH=a7-fixture A7_CONFIG=/tmp/<private-dir>/config node test/integration/ssh-lifecycle.ts`.
+The test interrupts its SSH connections, expires a child and resumes its
+session. Check the target's `~/a7-calls` for exactly one initial turn, two
+question/answer pairs, one expired question and one continuation. Dispose
+of the entire fixture including test login keys after verification.
 
 ## Upstream tracking
 

@@ -1,9 +1,10 @@
 // Fixed OpenSSH command body. Only this small loader travels on cache hits.
 // All application data uses stdin. Never echo remote paths, output or errors.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { closeSync, lstatSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createInterface } from "node:readline";
 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity })[Symbol.asyncIterator]();
@@ -22,9 +23,9 @@ function available(name, args, pattern) {
 }
 
 // Refuse redirected or writable ancestors before creating anything below them.
-function cacheRoot() {
+function privateRoot(kind, fallback) {
   const home = process.env.HOME;
-  const base = isAbsolute(process.env.XDG_CACHE_HOME || "") ? process.env.XDG_CACHE_HOME : join(home, ".cache");
+  const base = isAbsolute(kind || "") ? kind : join(home, fallback);
   check(isAbsolute(base) && !/[\x00-\x1f\x7f]/.test(base));
   const root = join(base, "dgjalic/pi-interactive-subagents/ssh-v1");
   let path = "/";
@@ -41,7 +42,21 @@ function cacheRoot() {
 
 try {
   process.umask(0o077);
-  const { version, requires, runtime, skills } = await read();
+  let request = await read();
+  let data;
+  if (request?.identify === 1) {
+    data = privateRoot(process.env.XDG_DATA_HOME, ".local/share");
+    const idFile = join(data, "endpoint");
+    if (request.create) {
+      try { writeFileSync(idFile, randomUUID(), { flag: "wx", mode: 0o600 }); }
+      catch (e) { if (e.code !== "EEXIST") throw e; }
+    }
+    const s = lstatSync(idFile);
+    check(s.isFile() && s.nlink === 1 && s.uid === process.getuid() && (s.mode & 0o777) === 0o600 && s.size === 36);
+    send({ endpoint: readFileSync(idFile, "utf8") });
+    request = await read();
+  }
+  const { version, requires, runtime, skills } = request;
   const [major, minor] = process.versions.node.split(".").map(Number);
   check(version === 1 && process.platform === "linux" && (major > 22 || major === 22 && minor >= 19));
   const pi = available("pi", ["--version"], /^1\.\d+\.\d+$/);
@@ -51,7 +66,7 @@ try {
     check(["rg", "fd", "bash", "pwsh"].includes(name));
     available(name, ["--version"], /\S/);
   }
-  const root = cacheRoot();
+  const root = privateRoot(process.env.XDG_CACHE_HOME, ".cache");
   // Linux flock attaches to the open file description, not the short-lived
   // utility process. Serialize lookup, transfer, publication and pin handoff.
   const guard = openSync(root, "r");
@@ -77,7 +92,12 @@ try {
   send({ ready: 1, pi, tmux, ...result });
   // Keep the staging pins until the consumer owns its own shared locks or
   // the transaction is abandoned. No persistent service or release unlinks.
-  check(await read() === "release");
+  const first = await read();
+  if (first !== "release") {
+    check(data && first?.op === "open");
+    const { serve } = await import(pathToFileURL(join(dir, "ssh-target.ts")).href);
+    await serve({ data, runtime: dir, skills: join(root, result.versions[1]), first, read, send });
+  }
   process.exit(0);
 } catch {
   send({ error: "bootstrap" });

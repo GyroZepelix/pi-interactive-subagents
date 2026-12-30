@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { createInterface } from "node:readline";
+import { isQuestionId } from "./question-protocol.ts";
 import { isAlias } from "./destinations.ts";
 import type { Asset } from "./portable.ts";
 import { shellEscape } from "./tmux.ts";
@@ -13,9 +14,15 @@ const runtimeFiles = [
   "ssh-cache.mjs", "subagent-runtime-control.ts", "subagent-capability-activation.ts",
   "activity.ts", "mcp-config.ts", "pi-control-binding.ts", "pi-control.ts",
   "question-protocol.ts", "session-header.ts", "subagent-protocol.ts",
+  "human-control.ts", "ssh-target.ts", "ssh-owner.ts",
 ];
 const prerequisites = new Map([["grep", "rg"], ["find", "fd"], ["powershell", "pwsh"], ["bash", "bash"]]);
 const hash = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+
+export const sshOptions = [
+  "-a", "-x", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oClearAllForwardings=yes",
+  "-oControlPath=none", "-oPermitLocalCommand=no", "-oConnectTimeout=10",
+];
 
 export function bootstrapCommand() {
   const loader = readFileSync(new URL("./ssh-loader.mjs", import.meta.url), "utf8");
@@ -27,7 +34,7 @@ export function bootstrapCommand() {
  * Remote paths are for target-side argv only, never local filesystem inputs. */
 export async function stageSshAssets(
   connection: string, skills: { names: string[]; files: Asset[] }, builtinTools: string[],
-  content: Map<string, Buffer>, signal?: AbortSignal,
+  content: Map<string, Buffer>, signal?: AbortSignal, identity?: { endpoint?: string },
 ) {
   if (!isAlias(connection)) throw new Error("Invalid SSH alias");
   signal?.throwIfAborted();
@@ -41,8 +48,7 @@ export async function stageSshAssets(
   const request = { version: 1, requires, runtime, skills: skills.files };
   const expected = ["runtime-" + hash(JSON.stringify(runtime)), "skills-" + hash(JSON.stringify(skills.files))];
   const ssh = spawn("ssh", [
-    "-T", "-a", "-x", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oClearAllForwardings=yes",
-    "-oControlPath=none", "-oPermitLocalCommand=no", "-oConnectTimeout=10", "--", connection, bootstrapCommand(),
+    "-T", ...sshOptions, "--", connection, bootstrapCommand(),
   ], { stdio: ["pipe", "pipe", "ignore"], env: {
     PATH: process.env.PATH, HOME: process.env.HOME, SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK,
   } });
@@ -76,6 +82,14 @@ export async function stageSshAssets(
     return bytes.toString("base64");
   }
   try {
+    let endpoint: string | undefined;
+    if (identity) {
+      send({ identify: 1, create: !identity.endpoint });
+      endpoint = (await receive()).endpoint;
+      if (!isQuestionId(endpoint) || (identity.endpoint && endpoint !== identity.endpoint)) {
+        throw new Error("SSH destination identity changed");
+      }
+    }
     send(request);
     let reply = await receive();
     if (reply.helper === runtime[0].sha256) {
@@ -96,7 +110,7 @@ export async function stageSshAssets(
       "-e", posix.join(runtimeDir, "subagent-capability-activation.ts"),
       ...skills.names.flatMap(name => ["--skill", posix.join(skillDir, name, "SKILL.md")])];
     return {
-      runtimeDir, skillDir, controlArgs, sent, pi, tmux, closed,
+      runtimeDir, skillDir, controlArgs, sent, pi, tmux, closed, endpoint, send, receive, stop,
       async release() {
         ssh.stdin.end('"release"\n');
         const deadline = setTimeout(stop, 5000);

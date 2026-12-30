@@ -543,3 +543,17 @@ Use this shape for new entries:
 - Wiki pages changed: `wiki/architecture/data-ownership.md`, `wiki/conventions/development.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
 - Verification: compared the transfer and lock rules with the controlled Linux proof and checked both corrected fixture failures against passing reruns.
 - Notes: the proof covers staging, not a remote launch or connection recovery. No observation or ingest checkpoint change.
+
+## [2026-12-30] dream | SSH control and owner recovery
+
+- Trigger: Gamemaster checkpoint for target-owned SSH Pi lifecycle, slice 03.02.
+- Inputs: `pi-extension/subagents/{index,ssh-control,ssh-target,ssh-owner,subagent-runtime-control}.ts`, `docs/agent-definitions.md`, `test/ssh-control.test.ts`, `test/integration/ssh-lifecycle.ts` and completed packet evidence.
+- Wiki pages changed: `wiki/map.md`, `wiki/overview.md`, `wiki/architecture/spawn-and-completion.md`, `wiki/conventions/runtime-safety.md`, `wiki/conventions/agent-profiles.md`, `wiki/architecture/messaging-and-resume.md`, `wiki/conventions/development.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
+- Disposition: SUPERSEDE `wiki/map.md` "reject explicit `host` or `workspace`" - Spawn now routes SSH separately from discovery.
+- Disposition: SUPERSEDE `wiki/map.md` "Child-only trailing lifecycle control" - The remote load order differs.
+- Disposition: SUPERSEDE `wiki/map.md` "The trailing capability control" - The registration summary also assumes one fixed order.
+- Disposition: SUPERSEDE `wiki/overview.md` "only the `tmux` executable is required" - The local pane prerequisite is not the SSH execution contract.
+- Disposition: SUPERSEDE `wiki/conventions/agent-profiles.md` "no flag is passed" - SSH passes an explicit append file even in task mode.
+- Disposition: SUPERSEDE `wiki/conventions/agent-profiles.md` "Replace and task leave append discovery to Pi" - Remote discovery is suppressed in every mode.
+- Verification: traced owner, provider checks, registry and prompt arguments against the working-tree code and controlled SSH evidence.
+- Notes: direct synthetic inference only. No observation, routing or ingest checkpoint change.

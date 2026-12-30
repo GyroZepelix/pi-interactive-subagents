@@ -69,13 +69,26 @@ test("refuses changed permissions before connecting, missing tools and incompati
   assert.equal(calls(), count);
 });
 
+test("a retargeted login is refused before sending or reclaiming cached material", async t => {
+  const f = local();
+  t.after(f.cleanup);
+  const pin = await stageSshAssets("only-fixture", { names: [], files: [] }, [], new Map(), undefined, {});
+  await pin.release();
+  const endpoint = join(f.home, ".local/share/dgjalic/pi-interactive-subagents/ssh-v1/endpoint");
+  assert.equal(readFileSync(endpoint, "utf8"), pin.endpoint);
+  writeFileSync(endpoint, "bec16162-e61b-4cdf-ac36-b5453c284016");
+  await assert.rejects(stageSshAssets("only-fixture", { names: [], files: [] }, [], new Map(), undefined,
+    { endpoint: pin.endpoint }), /identity changed/);
+  assert.ok(existsSync(pin.runtimeDir));
+});
+
 test("concurrent cache misses, delta reuse, live lazy reads, version retention, release and corruption", async t => {
   const f = local();
   t.after(f.cleanup);
   const [{ assets: first }, { assets: second }] = await Promise.all([f.prepare(), f.prepare()]);
   assert.equal(first.runtimeDir, second.runtimeDir);
   assert.equal(first.skillDir, second.skillDir);
-  assert.deepEqual([first.sent.length, second.sent.length].sort((a,b) => a-b), [0, 15]);
+  assert.deepEqual([first.sent.length, second.sent.length].sort((a,b) => a-b), [0, 18]);
   assert.equal(statSync(join(first.skillDir, "one/run.sh")).mode & 0o777, 0o700);
   assert.equal(statSync(first.skillDir).mode & 0o777, 0o700);
   assert.ok(!JSON.stringify(first.controlArgs).includes(marker));

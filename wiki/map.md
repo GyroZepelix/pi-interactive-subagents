@@ -18,7 +18,7 @@
 | `pi-extension/subagents/activity.ts` | Versioned activity snapshot schema, validation, and atomic recorder. |
 | `pi-extension/subagents/status.ts` | Strict status config and the starting/active/waiting/stalled/running state machine. |
 | `pi-extension/subagents/subagent-runtime-control.ts` | Child-side tools widget, auto-exit decisions, activity events, protected `ask_question`, and parent-question signaling. |
-| `pi-extension/subagents/subagent-capability-activation.ts` | Child-only trailing lifecycle control that activates selected Pi built-ins, required MCP support, and declared extension tools without promoting indirect/hidden MCP tools. |
+| `pi-extension/subagents/subagent-capability-activation.ts` | Child-only lifecycle control (last locally, before runtime control on SSH) that activates selected Pi built-ins, required MCP support, and declared extension tools without promoting indirect/hidden MCP tools. |
 | `pi-extension/subagents/subagent-mcp-control.ts` | Protected child-only filtered MCP loader that verifies selected source/digests, reserves names, and invokes Pi's MCP runtime with ambient discovery empty. |
 | `pi-extension/subagents/subagent-protocol.ts` | Shared private launch protocol constants used without importing child extension registration into the parent. |
 | `pi-extension/subagents/plugin/` | Claude Code Stop hook used by `cli: claude` profiles to signal completion and expose the transcript path. |
@@ -33,14 +33,14 @@
 
 The main extension registers these parent-session interfaces (`pi-extension/subagents/index.ts`):
 
-- `subagent`: requires `agent` and `task`; accepts an optional runtime display and addressing `name`, model override, and working directory. Both `subagent` and `subagents_list` accept `profileFrom` and reject explicit `host` or `workspace` without local fallback.
+- `subagent`: requires `agent` and `task`; accepts `name`, `model`, `cwd` and a configured SSH `host` for flat Pi roles. Both spawn and `subagents_list` accept `profileFrom`. Listing rejects `host`; both reject `workspace`. Unsupported destinations never fall back to local execution.
 - `subagent_message`: steers a running named agent or autonomously resumes its finished session.
 - `subagents_list`: lists visible discovered profiles.
 - `/subagent <agent> <task>`: converts a command into a spawn request.
 - `/subagent-control [JSON]`: lists this parent's live regular Pi runs. Read and steer require the exact name and run; answer also requires the pending question ID. No orphan lookup or resume. Request parsing and transcript access live in `pi-extension/subagents/human-control.ts`.
 - Renderers for subagent results, status transitions, and questions.
 
-The runtime control registers protected `ask_question` and `Ctrl+Alt+O` for the tools widget. The trailing capability control registers no tools and applies the resolved profile capability set (`pi-extension/subagents/subagent-runtime-control.ts`, `pi-extension/subagents/subagent-capability-activation.ts`).
+The runtime control registers protected `ask_question` and `Ctrl+Alt+O` for the tools widget. The capability control registers no tools and applies the resolved profile capability set (`pi-extension/subagents/subagent-runtime-control.ts`, `pi-extension/subagents/subagent-capability-activation.ts`).
 
 ## Common change locations
 

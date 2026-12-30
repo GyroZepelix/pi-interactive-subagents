@@ -633,3 +633,174 @@ Outcome: retained learning
 - **Session evidence or selection reason:** Both fresh-home runs timed out before the explicit shell reruns passed.
 - **Expected future benefit:** Keep detached pane commands intact.
 - **Why this tier:** Applies across isolated macOS tmux tests.
+
+## Gamemaster checkpoint: 261227-1548-observe-and-steer-remote-or-sandboxed-subagents/03.02
+
+Date: 2026-12-30
+Dream log: [2026-12-30-1356-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md](../2026-12-30-1356-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md)
+Outcome: retained learning
+
+### Selector routing
+
+- **Exact written text:**
+
+```markdown
+- `subagent`: requires `agent` and `task`; accepts `name`, `model`, `cwd` and a configured SSH `host` for flat Pi roles. Both spawn and `subagents_list` accept `profileFrom`. Listing rejects `host`; both reject `workspace`. Unsupported destinations never fall back to local execution.
+```
+
+- **Destination and classification:** `wiki/map.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/map.md:36` "reject explicit `host` or `workspace`" - Spawn now routes SSH separately from discovery.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The working-tree RPC fixture launched a configured host via `runSsh`.
+- **Expected future benefit:** Do not reject valid SSH spawns or extend listing to remote catalogs.
+- **Why this tier:** Public tool routing.
+
+### Activation module
+
+- **Exact written text:**
+
+```markdown
+| `pi-extension/subagents/subagent-capability-activation.ts` | Child-only lifecycle control (last locally, before runtime control on SSH) that activates selected Pi built-ins, required MCP support, and declared extension tools without promoting indirect/hidden MCP tools. |
+```
+
+- **Destination and classification:** `wiki/map.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/map.md:21` "Child-only trailing lifecycle control" - The remote load order differs.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** `ssh-target.ts` orders activation before runtime control.
+- **Expected future benefit:** Preserve remote tool checks when changing extension order.
+- **Why this tier:** Module responsibility.
+
+### Activation registration
+
+- **Exact written text:**
+
+```markdown
+The runtime control registers protected `ask_question` and `Ctrl+Alt+O` for the tools widget. The capability control registers no tools and applies the resolved profile capability set (`pi-extension/subagents/subagent-runtime-control.ts`, `pi-extension/subagents/subagent-capability-activation.ts`).
+```
+
+- **Destination and classification:** `wiki/map.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/map.md:43` "The trailing capability control" - The registration summary also assumes one fixed order.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The remote control list in `ssh-target.ts` puts activation first.
+- **Expected future benefit:** Keep the registration summary valid for both launch paths.
+- **Why this tier:** Public extension map.
+
+### SSH prerequisites
+
+- **Exact written text:**
+
+```markdown
+- tmux is the only pane backend. Local splits and private detached panes need the tmux executable. SSH also needs a trusted, noninteractive Linux login, compatible Node and Pi, tmux, `flock`, declared tools and direct provider access on the target. An SSH account is not a sandbox (`docs/agent-definitions.md`, `pi-extension/subagents/ssh-loader.mjs`).
+```
+
+- **Destination and classification:** `wiki/overview.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/overview.md:15` "only the `tmux` executable is required" - The local pane prerequisite is not the SSH execution contract.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The pinned target ran the loader probes and supplied its own synthetic provider.
+- **Expected future benefit:** Check both machines before diagnosing launch failures.
+- **Why this tier:** Runtime requirements.
+
+### Viewer versus owner
+
+- **Exact written text:**
+
+```markdown
+The numbered launch and completion flow below describes local execution. On SSH, `ssh-owner.ts` supervises Pi in target tmux and passes the writer and cache locks to Pi. The local pane only attaches a viewer. Use `ssh-control.ts` and the target exit record for completion, not viewer loss or local pane polling. RPC v1 omits `sessionFile`; read the transcript through `/subagent-control` (`pi-extension/subagents/ssh-target.ts`, `test/integration/ssh-lifecycle.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/spawn-and-completion.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/architecture/spawn-and-completion.md:13` "A confirmed missing pane produces an interrupted result" - SSH separates the observed terminal from the writer and its exit proof.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** Closing the viewer left the same child available to RPC; offline exit produced one result.
+- **Expected future benefit:** Avoid declaring interruption or reading a foreign path locally.
+- **Why this tier:** SSH lifecycle boundary.
+
+### Direct launch guard
+
+- **Exact written text:**
+
+```markdown
+Local extension order, path-based replay and pane completion rules on this page apply to local launches. SSH loads capability activation before runtime control. Before publishing the socket, the direct child requires an exact supplied model match, a healthy registry, configured target access and exactly the selected built-ins plus `ask_question`. The owner submits the task only through that verified socket (`pi-extension/subagents/{ssh-target,ssh-owner,subagent-runtime-control}.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/runtime-safety.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/runtime-safety.md:5` "Explicit extension order is runtime control first" - Local order would not describe direct SSH validation.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** Read the `PI_SUBAGENT_DIRECT` checks and verified synthetic target requests.
+- **Expected future benefit:** Keep task delivery behind target authority and tool validation.
+- **Why this tier:** Direct Pi startup safety.
+
+### Task prompt scope
+
+- **Exact written text:**
+
+```markdown
+`lineage-only` and `fork` are profile-defined rather than public tool arguments. `system-prompt: append` or `replace` routes the body through the corresponding Pi flag. `system-prompt: task` is an explicit opt-in that restores body-in-task routing: locally no role flag is passed, the body is prepended to the first message (task wrapper, or the direct task in `fork`), and the local loadout records `systemPromptMode: null` and `identity: null` like other body-in-task children (`pi-extension/subagents/index.ts` `prepareAgentLaunch`).
+```
+
+- **Destination and classification:** `wiki/conventions/agent-profiles.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/agent-profiles.md:68` "no flag is passed" - SSH passes an explicit append file even in task mode.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** `ssh-target.ts` supplies a default file independent of the role flag.
+- **Expected future benefit:** Do not remove the SSH append override in task mode.
+- **Why this tier:** Profile prompt semantics.
+
+### Ambient append suppression
+
+- **Exact written text:**
+
+```markdown
+Append mode saves one default before the role unless the flat Pi profile or Pi target sets `disable-default-append-system: true`. Ordinary local lookup prefers the trusted child cwd's `.pi/APPEND_SYSTEM.md` to the child agent directory's `APPEND_SYSTEM.md`. Alternate catalogs and portable preflight use the trusted source project and launching agent directory instead. Only matching cwd and agent directory use active trust; otherwise use the child's Pi trust store, falling back only on no decision to the agent directory's `defaultProjectTrust`. Local replace and task leave append discovery to Pi. SSH always passes an explicit default file, empty when no default is selected, to suppress target append discovery (`pi-extension/subagents/ssh-target.ts`, `pi-extension/subagents/index.ts`, `docs/agent-definitions.md`).
+```
+
+- **Destination and classification:** `wiki/conventions/agent-profiles.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/agent-profiles.md:70` "Replace and task leave append discovery to Pi" - Remote discovery is suppressed in every mode.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The target argument builder always adds the default file. The synthetic provider checked source order and absence of target append text.
+- **Expected future benefit:** Keep target defaults out of portable roles.
+- **Why this tier:** SSH prompt selection.
+
+### Link recovery
+
+- **Exact written text:**
+
+```markdown
+- **Reconnect by run, not by resending input.** `SshControl` probes the proposed run after a lost launch receipt and never replays an uncertain steer or answer. Only timely control heartbeats renew the target uptime deadline (`graceSeconds`, default 1800). Expiry requests Pi shutdown and retains the session (`pi-extension/subagents/{ssh-control,ssh-owner,ssh-target}.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/messaging-and-resume.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/architecture/messaging-and-resume.md:6` "not permission to retry" - SSH recovery must restore observation without reviving an expired lease.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** Injected clock and lost-receipt tests passed; the target stopped at the short fixture deadline.
+- **Expected future benefit:** Avoid duplicate work and indefinite orphan execution.
+- **Why this tier:** SSH transport recovery.
+
+### Explicit continuation
+
+- **Exact written text:**
+
+```markdown
+- **After parent loss, do not scan.** An explicit `subagent_message` in the same parent session rechecks the SSH registry binding, grants, endpoint and session. Steer a verified live owner. Start a new writer only with matching exit proof, an exclusive writer lock and no remaining Pi claim. Use only the new message (`pi-extension/subagents/{index,session,ssh-target}.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/messaging-and-resume.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/architecture/messaging-and-resume.md:7` "Finished Pi and AGY names resolve" - SSH resume uses an opaque target reference, not a local session path.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** The RPC restart refused retargeting, steered a live child and admitted one of two concurrent resumes.
+- **Expected future benefit:** Refuse ambiguous ownership and prevent duplicate writers.
+- **Why this tier:** Remote name-based recovery.
+
+### Lifecycle proof
+
+- **Exact written text:**
+
+```markdown
+| `node --test test/ssh-control.test.ts` vs. `test/integration/ssh-lifecycle.ts` | Simulated deadlines and lost receipts do not prove terminal attachment, target expiry or continuation. | The manual proof interrupts real SSH and stops a test child. Require explicit approval, a disposable isolated Linux account, pinned login and the synthetic loopback provider. Check target call counts for replay (`README.md`). |
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/development.md:24` "only the second tests real SSH and offline Pi control loading" - Bootstrap does not exercise a running child through disconnect and restart.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** Two real stdio SSH runs produced the expected synthetic call sequence.
+- **Expected future benefit:** Do not substitute cache preparation or simulated transport for lifecycle proof.
+- **Why this tier:** Repository-specific verification boundary.

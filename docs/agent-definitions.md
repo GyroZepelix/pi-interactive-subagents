@@ -42,8 +42,9 @@ the granting profile. New scoped sessions recheck the granting roles, trust
 and destination selections at nested use and replay; changed grants require a
 fresh spawn. An active-only trust decision cannot authorize a different cwd.
 
-**No remote or sandbox execution yet.** Explicit `host` or `workspace`
-requests fail, never launch locally. Preflight reads only the user-owned,
+**SSH execution is opt-in.** Only `subagent` with a configured SSH `host`
+can start a remote child. Listing stays local. Unsupported hosts and
+`workspace` requests fail without a local launch. Preflight reads only the user-owned,
 non-group/world-writable
 `$XDG_CONFIG_HOME/dgjalic/pi-interactive-subagents/destinations.json`
 (default `~/.config/dgjalic/pi-interactive-subagents/destinations.json`;
@@ -56,8 +57,7 @@ relative XDG settings are ignored), separate from legacy status config:
 }
 ```
 
-Only configured aliases resolve. No SSH discovery, transfer, installation
-or host integration occurs through these tools. Portable preflight accepts standalone and
+Only configured aliases resolve. There is no SSH discovery or installation. Portable preflight accepts standalone and
 lineage-only flat Pi roles, not fork. It rejects unmapped mandatory capabilities
 (including extensions, required MCP and codemode), and reports omitted
 optional MCP. It captures the launching source's default append text before
@@ -73,7 +73,18 @@ a grant. Missing declared dependencies, internal links, hidden files,
 credential filenames and nested skills are refused. Only approve dedicated
 skill trees containing no sensitive material. A skill grants no tools.
 
-### SSH bootstrap boundary (internal only)
+### SSH bootstrap and control
+
+For example, `subagent({agent: "reader", host: "lab", task: "Inspect this project", cwd: "/srv/project"})`
+runs in the target directory (default: login home; relative paths resolve
+there). The source role does not change. Use only a **trusted account**:
+SSH is not a sandbox. The target receives the task, role, selected skills
+and resolved append text. Only direct inference is supported here. The
+target must have its own configured provider for the selected model. Prefer
+an exact `provider/model-id`; patterns and unavailable models can fail
+closed. No parent credentials or conversation are sent. Remote children
+cannot load a spawning extension: roles requesting nested delegation are
+refused, not silently stripped of tools.
 
 Preparation rechecks the caller, role, target and saved grants before using
 `connection` as an OpenSSH alias. It needs a trusted, noninteractive Linux
@@ -96,8 +107,24 @@ or redirected cache trees before recovery; validation fails closed.
 The staging handle holds shared locks until release. A target consumer must
 take both shared directory locks before release and keep them throughout its
 lifetime, including reconnects. A later successful preparation reclaims only
-verified obsolete trees whose exclusive locks can be acquired. This does not
-start a remote session or implement reconnect.
+verified obsolete trees whose exclusive locks can be acquired.
+
+The target runs interactive Pi under its own tmux server. A local split or
+detached pane attaches via a separate SSH terminal. Closing the viewer
+does not stop Pi. Use the same `/subagent-control` requests to list, read,
+steer and answer. RPC status never gives a target session path. The
+control link reconnects independently without resending input. Set
+`graceSeconds` on an SSH destination to an integer from 5 through 86400
+(default 1800). The target stops Pi on expiry and keeps its session under
+`$XDG_DATA_HOME/dgjalic/pi-interactive-subagents/ssh-v1` (default base
+`~/.local/share`), separate from the cache.
+
+Restart does not search for workers. In the **same parent session**, use
+`subagent_message` with the original name. This rechecks the saved role,
+source, destination, endpoint and session. A live child receives the new
+message; a proven stopped one resumes with only that message. Unknown
+liveness, changed grants or lost identity are not permission to start a
+second writer. Do not retry unconfirmed input automatically.
 
 ## Subagent capability registries
 
@@ -175,7 +202,7 @@ Malformed YAML, unknown keys, invalid values, and invalid field types exclude th
 | `thinking` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max` | Optional. Applied with a profile model. |
 | `subagent_agents` | Comma-delimited string or YAML string array | Empty list. A non-empty list grants nested spawning and restricts targets to these effective names. |
 | `subagent_profile_sources` | YAML string array | Empty list. Additional trusted project roots for a delegating Pi role. |
-| `subagent_hosts` | YAML string array | Empty list. Additional configured aliases for a delegating Pi role. Preflight only. |
+| `subagent_hosts` | YAML string array | Empty list. Additional configured aliases for a delegating Pi role. |
 | `auto-exit` | YAML boolean | `true` for Pi when omitted. When true, the child shuts down and reports its final response only after Pi settles automatic retries, recovery, and queued continuation. Set `false` for a hands-on child that stays in its pane until the user exits it. |
 | `interactive` | YAML boolean | Inverse of the resolved `auto-exit` (so `false` for a Pi profile that omits both). Controls whether stall and recovery transitions wake the parent; the widget still updates. |
 | `background` | YAML boolean | `false`. When true, a new spawn runs in its own detached session on the private tmux server (`tmux -L pi-subagents`) even inside tmux, so the parent window is not split. Messaging, results, and resume are unchanged. It applies only to spawning: a later resume inside tmux opens a split pane. Without a tmux client every child is detached regardless of this field. Valid for every harness and at the top level of `model-chain` profiles. See [Headless and background mode](../README.md#headless-and-background-mode). |

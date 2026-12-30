@@ -2,6 +2,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { authorizedCatalog, childProjectTrusted, fingerprint, type ActiveSource, type Authority, type Caller } from "./authority.ts";
 import { portablePolicy, portableSkills } from "./portable.ts";
 import { stageSshAssets } from "./ssh-bootstrap.ts";
+import { SshControl, viewer, type Snapshot } from "./ssh-control.ts";
+import { DEFAULT_GRACE_SECONDS } from "./ssh-owner.ts";
 import { isDeepStrictEqual } from "node:util";
 import { getAgentDir, keyHint } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
@@ -43,6 +45,7 @@ import {
   resolveNameInRegistry,
   seedSubagentSessionFile,
   writeSubagentLoadout,
+  type SshNameRegistryEntry,
   type SessionStats,
   type SubagentLoadout,
 } from "./session.ts";
@@ -157,7 +160,7 @@ function getModuleAbortSignal(): AbortSignal {
 // fields must never turn a destination request into an ordinary local call.
 const routingParams = {
   profileFrom: Type.Optional(Type.String({ description: "Canonical absolute trusted project root for profile discovery, independent of cwd." })),
-  host: Type.Optional(Type.String({ description: "Reserved. Nonlocal execution is not available." })),
+  host: Type.Optional(Type.String({ description: "Configured SSH alias for Pi launch. No local fallback." })),
   workspace: Type.Optional(Type.String({ description: "Reserved. Workspace execution is not available." })),
 };
 const SubagentParams = Type.Object({
@@ -705,6 +708,7 @@ interface SubagentResult {
  */
 interface RunningSubagent extends local.LocalRun {
   human?: ReturnType<typeof humanAccess>;
+  ssh?: { control: SshControl; manager: object; parentId: string; writes: Set<string>; authorize(): Promise<void> };
   id: string;
   name: string;
   task: string;
@@ -946,7 +950,7 @@ function rpcAgentLabel(agent: RunningSubagent): string {
 
 /** Pi children own a transcript; Claude and AGY have no Pi session file. */
 function rpcSessionFile(agent: RunningSubagent): string | undefined {
-  return agent.cli === "claude" || agent.cli === "agy" ? undefined : agent.sessionFile;
+  return agent.ssh || agent.cli === "claude" || agent.cli === "agy" ? undefined : agent.sessionFile;
 }
 
 /**
@@ -1460,7 +1464,7 @@ async function portableMaterial(
   return { launch, target: discovery.target };
 }
 
-/** Internal preparation only. Neither the tool nor the RPC surface starts SSH yet. */
+/** Preparation without committing to a launch. */
 export async function prepareSshAssets(
   ctx: ActiveSource, params: PortableRequest, saved?: Awaited<ReturnType<typeof resolvePortableLaunch>>, signal?: AbortSignal,
 ) {
@@ -1480,6 +1484,130 @@ export async function revalidatePortableLaunch(
   if (snapshot !== null && typeof snapshot !== "string") throw new Error("Invalid portable snapshot");
   const fresh = await resolvePortableLaunch(ctx, params, caller, snapshot);
   if (!isDeepStrictEqual(fresh, saved)) throw new Error("Portable role, destination or grants changed");
+}
+
+function watchSsh(pi: ExtensionAPI, running: RunningSubagent, first?: Snapshot) {
+  const { control } = running.ssh!;
+  const observe = ({ activity, question }: Snapshot) => {
+    if (control.signal.aborted || runningSubagents.get(running.id) !== running) return;
+    applyRunningActivityRead(running, activity);
+    if (question?.id !== running.pendingQuestion?.id) {
+      delete running.pendingQuestion;
+      if (question && question.name === running.name && question.agent === running.agent) announceQuestion(running, question);
+    }
+  };
+  if (first) observe(first);
+  void control.watch(observe).then(result => {
+    if (control.signal.aborted || runningSubagents.get(running.id) !== running) return;
+    runningSubagents.delete(running.id);
+    updateWidget();
+    const exitCode = result?.code ?? 1;
+    const errorMessage = !result ? "SSH control lost. Liveness is unknown. Do not retry automatically."
+      : result.expired ? "SSH grace expired. The child stopped and its session was preserved."
+      : result.code ? "Target Pi failed. Check the selected model, target access and runtime." : undefined;
+    const elapsed = Math.floor((Date.now() - running.startTime) / 1000);
+    const details = {
+      name: running.name, task: running.task, agent: running.agent, sessionId: control.saved.sessionId,
+      harness: "pi", host: control.saved.host, route: "direct", elapsed, exitCode, errorMessage,
+    };
+    deliverSubagentMessage(pi, {
+      customType: "subagent_result", display: true, details,
+      content: resolveResultPresentation({ ...details, summary: result?.summary ?? "" }, running.name),
+    }, { triggerTurn: true, deliverAs: "steer" });
+  });
+}
+
+async function runSsh(pi: ExtensionAPI, ctx: ExtensionContext, params: PortableRequest, saved?: SshNameRegistryEntry) {
+  const failure = (reason: string) => denied(new Error(reason + "; no local fallback"));
+  const manager = ctx.sessionManager;
+  if (!params.host || !manager?.getSessionFile()) return failure("Missing SSH host or persistent session");
+  if (!isMuxAvailable()) return muxUnavailableResult();
+  const parentId = manager.getSessionId();
+  if (saved && saved.parentId !== parentId) return failure("Wrong parent session");
+  const artifact = getArtifactDir(manager.getSessionDir(), parentId);
+  const slot = reserveLaunchSlot();
+  if ("error" in slot) return launchCapResult(slot.error);
+  const claim = claimRuntimeName(params.name, params.agent, saved ? undefined : new Set(Object.keys(readNameRegistry(artifact))));
+  if ("error" in claim) { slot.release(); return failure(claim.error); }
+  const name = claim.name;
+  const abortController = new AbortController();
+  const signal = AbortSignal.any([getModuleAbortSignal(), abortController.signal]);
+  let assets: Awaited<ReturnType<typeof stageSshAssets>> | undefined;
+  let committed = false;
+  try {
+    const request = { ...params, name };
+    const material = async () => {
+      signal.throwIfAborted();
+      const content = new Map<string, Buffer>();
+      const { launch, target } = await portableMaterial(ctx, request, currentCaller(), saved?.defaultAppend, content);
+      signal.throwIfAborted();
+      if (target.type !== "ssh" || launch.spawnable.length || !params.task?.trim()) throw new Error();
+      const { task, ...policy } = launch;
+      return { launch, target, content, policy };
+    };
+    const { launch, target, content, policy } = await material();
+    const sessionId = saved?.sessionId ?? randomUUID();
+    const digest = (snapshot: typeof policy, endpoint: string) => fingerprint({ snapshot, parentId, sessionId, endpoint });
+    if (saved && saved.digest !== digest(policy, saved.endpoint)) return failure("SSH role or destination changed");
+    const stage = (bytes: Map<string, Buffer>, endpoint?: string) =>
+      stageSshAssets(target.connection, launch.skills, launch.builtinTools, bytes, signal, { endpoint });
+    assets = await stage(content, saved?.endpoint);
+    signal.throwIfAborted();
+    const endpoint = assets.endpoint!;
+    const entry: SshNameRegistryEntry = saved ?? {
+      harness: "ssh", host: params.host, agent: launch.agent, parentId, sessionId, endpoint,
+      profileFrom: params.profileFrom ?? null, model: launch.model, cwd: launch.cwd,
+      defaultAppend: launch.prompt.defaultAppend, digest: digest(policy, endpoint),
+    };
+    const verify = async () => {
+      const current = await material();
+      if (entry.digest !== digest(current.policy, endpoint) || !isDeepStrictEqual(resolveNameInRegistry(artifact, name), entry)) {
+        throw new Error("SSH binding changed");
+      }
+      return current.content;
+    };
+    // Persist the only recovery handle before a possible remote side effect.
+    if (!saved && !registerName(artifact, name, entry)) return failure("Could not register SSH session");
+    await verify();
+    const control = new SshControl(entry, target.graceSeconds ?? DEFAULT_GRACE_SECONDS, signal, assets,
+      async () => stage(await verify(), endpoint));
+    const { live, first } = await control.start({
+      agent: launch.agent, name, prompt: launch.prompt, model: launch.model, thinking: launch.thinking, cwd: launch.cwd,
+      lineage: launch.sessionMode === "lineage-only" ? parentId : null, autoExit: saved ? true : launch.autoExit,
+      tools: launch.builtinTools.join(","), skills: launch.skills.names,
+    }, saved ? params.task : launch.task, !!saved);
+    signal.throwIfAborted();
+    const id = control.run;
+    const startTime = Date.now();
+    const running: RunningSubagent = {
+      name, id, task: params.task, agent: launch.agent, abortController, startTime, interactive: !saved && launch.interactive,
+      statusState: createStatusState({ source: "pi", startTimeMs: startTime }),
+      ssh: { control, manager, parentId, writes: new Set(), authorize: async () => { await verify(); } },
+      sessionFile: "", surface: "",
+    };
+    runningSubagents.set(id, running);
+    committed = true;
+    try {
+      running.surface = viewer(target.connection, id, selectSurfaceKind({ purpose: saved ? "resume" : "spawn", background: launch.background }));
+    } catch { /* A viewer failure is never proof of a failed launch. */ }
+    startWidgetRefresh();
+    startStatusRefresh(pi);
+    watchSsh(pi, running, first);
+    if (live) return submitRunningPiInput(running, params.task);
+    return {
+      content: [{ type: "text" as const, text: `Sub-agent "${name}" started on ${params.host} (direct target inference). Results will be delivered automatically. ` +
+        (running.surface ? "" : "Terminal viewer unavailable. ") + launch.diagnostics.join(" ") }],
+      details: { id, name, agent: launch.agent, harness: "pi", status: "started", host: params.host, route: "direct" },
+    };
+  } catch (error) {
+    const message = error instanceof Error && /^Missing or incompatible target prerequisite: \w+$/.test(error.message)
+      ? error.message : "SSH launch or continuation unavailable. Check grants, target, prerequisites and liveness. Do not automatically retry";
+    return failure(message);
+  } finally {
+    reservedNames.delete(name);
+    slot.release();
+    if (!committed) { abortController.abort(); assets?.stop(); }
+  }
 }
 
 /** Bind replay to the same parent and currently authorized profile. Reuse
@@ -1721,7 +1849,7 @@ function observeRunningSubagent(
   observedAt = Date.now(),
   readActivity?: (activityFile: string, runningChildId: string) => ActivityReadResult,
 ) {
-  if (running.cli !== undefined && running.cli !== "pi") return;
+  if (running.ssh || (running.cli !== undefined && running.cli !== "pi")) return;
 
   applyRunningActivityRead(running, local.readActivity(running, readActivity), observedAt);
 }
@@ -1885,7 +2013,7 @@ async function waitForWaitingReplyAcknowledgment(
 
 function clearMatchingPendingQuestion(running: RunningSubagent, id: string): boolean {
   if (running.pendingQuestion?.id !== id) return false;
-  local.clearQuestion(running, id);
+  if (!running.ssh) local.clearQuestion(running, id);
   delete running.pendingQuestion;
   return true;
 }
@@ -1952,8 +2080,11 @@ async function waitForQuestionAcknowledgment(
 async function submitRunningPiInput(running: RunningSubagent, rawMessage: string) {
   const pending = running.pendingQuestion;
   if (pending) pending.answerSubmitted = pending.confirmationPending = true;
-  const result = await local.submitPiInput(running.control!, running.name, rawMessage, pending?.id,
-    running.abortController?.signal);
+  const result = running.ssh
+    ? local.describeDelivery(running.id, running.name, await running.ssh.control.input(pending
+      ? { type: "answer", questionId: pending.id, text: rawMessage }
+      : { type: "steer", text: rawMessage }), pending?.id)
+    : await local.submitPiInput(running.control!, running.name, rawMessage, pending?.id, running.abortController?.signal);
   if (runningSubagents.get(running.id) === running && pending && running.pendingQuestion === pending) {
     pending.confirmationPending = false;
     if (result.details.status === "delivered") clearMatchingPendingQuestion(running, pending.id);
@@ -1981,9 +2112,10 @@ function describeHumanRun(running: RunningSubagent) {
 async function executeHumanRequest(request: HumanRequest, manager: ExtensionContext["sessionManager"]) {
   const parentId = manager.getSessionId();
   function authorized(running: RunningSubagent) {
-    const access = running.human;
+    const access = running.ssh ?? running.human;
     return access && access.manager === manager && access.parentId === parentId &&
-      access.binding === running.control && access.binding.run === running.id &&
+      ("binding" in access ? access.binding === running.control && access.binding.run === running.id :
+        access.control.run === running.id && !access.control.signal.aborted) &&
       displayText(running.name) === running.name &&
       !running.chainTarget && (!running.cli || running.cli === "pi") &&
       !running.abortController?.signal.aborted;
@@ -1993,14 +2125,22 @@ async function executeHumanRequest(request: HumanRequest, manager: ExtensionCont
   }
 
   const running = runningSubagents.get(request.run);
-  if (!running?.human || !authorized(running) || running.name !== request.name || running.id !== request.run) {
+  const access = running?.ssh ?? running?.human;
+  if (!running || !access || !authorized(running) || running.name !== request.name || running.id !== request.run) {
     return { status: "unavailable" };
   }
-  const access = running.human;
-  if (canonicalSession(running.sessionFile) !== access.binding.session) return { status: "unavailable" };
-  const owner = access.verify();
-  if (request.op === "read") {
-    return { status: "ok", ...describeHumanRun(running), ...readTranscript(access.binding, owner, request.cursor) };
+  if ("binding" in access) {
+    if (canonicalSession(running.sessionFile) !== access.binding.session) return { status: "unavailable" };
+    const owner = access.verify();
+    if (request.op === "read") {
+      return { status: "ok", ...describeHumanRun(running), ...readTranscript(access.binding, owner, request.cursor) };
+    }
+  } else {
+    await access.authorize();
+    if (request.op === "read") {
+      const page = await access.control.read(request.cursor);
+      return { status: "ok", ...describeHumanRun(running), ...page };
+    }
   }
 
   // Never reinterpret a stale answer as a steer or vice versa. The child
@@ -2089,7 +2229,7 @@ async function handleSubagentSteer(
   const now = options.now ?? Date.now;
   const observedAt = now();
   observeRunningSubagent(running, observedAt, options.readActivity);
-  if (running.control) {
+  if (running.control || running.ssh) {
     const pending = running.pendingQuestion;
     if (pending?.answerSubmitted) {
       const error = `An answer to question ${pending.id} was already submitted. Do not resend automatically.`;
@@ -2814,6 +2954,11 @@ function deliverPendingQuestion(running: RunningSubagent): void {
     return;
   }
 
+  if (!running.control) local.dismissRequest(running, request.id);
+  announceQuestion(running, request);
+}
+
+function announceQuestion(running: RunningSubagent, request: { id: string; question: string }) {
   running.pendingQuestion = {
     id: request.id,
     text: request.question,
@@ -2821,10 +2966,9 @@ function deliverPendingQuestion(running: RunningSubagent): void {
     confirmationPending: false,
     sawWaiting: running.activity?.phase === "waiting",
   };
-  if (!running.control) local.dismissRequest(running, request.id);
-
   const name = running.name;
-  const sessionId = existsSync(running.sessionFile) ? getSessionId(running.sessionFile) : null;
+  const sessionId = running.ssh?.control.saved.sessionId ??
+    (existsSync(running.sessionFile) ? getSessionId(running.sessionFile) : null);
   const elapsed = Math.floor((Date.now() - running.startTime) / 1000);
   const replyHint = `\n\nReply with subagent_message({ name: "${name}", message: "…" }). The answer is correlated to this question and the same child run continues after it is acknowledged.`;
 
@@ -3412,6 +3556,10 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           };
         }
 
+        if ("host" in params && !("workspace" in params)) {
+          return runSsh(pi, ctx, params as PortableRequest);
+        }
+
         // Resolve once from the active context. The same canonical definition is
         // used for permission checks, diagnostics, launch, and loadout capture.
         let discovery;
@@ -3987,6 +4135,11 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         // A name that matches a currently-running subagent always steers it.
         const runningMatch = Array.from(runningSubagents.values()).find((r) => r.name === requestedName);
         if (runningMatch) {
+          if (runningMatch.ssh) {
+            try { await runningMatch.ssh.authorize(); }
+            catch { return denied(new Error("SSH role or destination changed")); }
+            if (runningSubagents.get(runningMatch.id) !== runningMatch) return denied(new Error("SSH run changed"));
+          }
           try {
             const caller = currentCaller();
             if (caller.names) {
@@ -4020,6 +4173,12 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           return { content: [{ type: "text" as const, text: err }], details: { error: err } };
         }
 
+        if ("harness" in entry && entry.harness === "ssh") {
+          return runSsh(pi, ctx, {
+            name, task: message, agent: entry.agent, host: entry.host, model: entry.model ?? undefined,
+            profileFrom: entry.profileFrom ?? undefined, cwd: entry.cwd ?? undefined,
+          }, entry);
+        }
         if ("harness" in entry && entry.harness === "chain") {
           const state = readModelChainState(entry.stateFile);
           const status = state
@@ -4218,7 +4377,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         // Guard: never resume a session that is still running — two processes
         // mutating the same .jsonl corrupts it. Steer it by name instead.
         for (const r of runningSubagents.values()) {
-          if (local.canonicalSessionPath(r.sessionFile) === local.canonicalSessionPath(sessionPath)) {
+          if (!r.ssh && local.canonicalSessionPath(r.sessionFile) === local.canonicalSessionPath(sessionPath)) {
             const err = `Subagent "${requestedName}" is still running as "${r.name}". Your message will steer it; resending as a steer.`;
             return await handleSubagentSteer({ name: r.name, message: params.message });
           }

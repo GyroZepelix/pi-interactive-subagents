@@ -217,6 +217,7 @@ export function createSurfaceSplit(
   name: string,
   direction: "left" | "right" | "up" | "down",
   fromSurface?: string,
+  argv: string[] = [],
 ): string {
   void name;
 
@@ -232,7 +233,7 @@ export function createSurfaceSplit(
   if (fromSurface) {
     args.push("-t", fromSurface);
   }
-  args.push("-P", "-F", "#{pane_id}");
+  args.push("-P", "-F", "#{pane_id}", ...argv);
 
   const pane = tmuxTransport.sync(args).trim();
   if (!pane.startsWith("%")) {
@@ -261,7 +262,7 @@ function detachedSessionName(name: string): string {
  * its last session closes. Returns a socket-qualified handle such as
  * `pi-subagents:%3`.
  */
-export function createDetachedSurface(name: string): string {
+export function createDetachedSurface(name: string, argv: string[] = []): string {
   const pane = tmuxTransport
     .sync([
       ...socketArgs(DETACHED_TMUX_SOCKET),
@@ -272,6 +273,7 @@ export function createDetachedSurface(name: string): string {
       "-P",
       "-F",
       "#{pane_id}",
+      ...argv,
     ])
     .trim();
   if (!pane.startsWith("%")) {

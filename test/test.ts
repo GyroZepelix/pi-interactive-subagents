@@ -970,6 +970,23 @@ describe("session.ts", () => {
     });
   });
 
+  it("binds an SSH name to one parent, target and opaque session, never a path", () => {
+    const adir = join(dir, "art-ssh");
+    const entry = {
+      harness: "ssh" as const, host: "lab", agent: "reader", parentId: "parent", profileFrom: "/project",
+      endpoint: "78c10854-48ea-4058-8fcc-32b696deac9f", sessionId: "625f8d08-d20e-4454-b26f-cc85dfc29ab3",
+      defaultAppend: "original", cwd: null, model: "fixture/test", digest: "a".repeat(64),
+    };
+    assert.ok(registerName(adir, "ssh-child", entry));
+    assert.deepEqual(resolveNameInRegistry(adir, "ssh-child"), entry);
+    for (const bad of [{ host: "-o" }, { sessionId: "/sessions/child.jsonl" }, { agent: "" }, { parentId: "" },
+      { endpoint: "wrong" }, { profileFrom: "../project" }, { digest: "" }, { defaultAppend: 0 },
+      { sessionFile: "/local" }, { stateFile: "/remote" }, { task: "must not persist" }]) {
+      assert.equal(registerName(adir, "test", { ...entry, ...bad } as any), false);
+    }
+    assert.deepEqual(Object.keys(readNameRegistry(adir)), ["ssh-child"]);
+  });
+
   describe("AGY registry entries", () => {
     it("round-trips tagged AGY entries without changing legacy Pi entries", () => {
       const adir = join(dir, "art-agy");

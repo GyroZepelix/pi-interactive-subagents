@@ -2,6 +2,8 @@
 
 ## Spawn and completion flow
 
+The numbered launch and completion flow below describes local execution. On SSH, `ssh-owner.ts` supervises Pi in target tmux and passes the writer and cache locks to Pi. The local pane only attaches a viewer. Use `ssh-control.ts` and the target exit record for completion, not viewer loss or local pane polling. RPC v1 omits `sessionFile`; read the transcript through `/subagent-control` (`pi-extension/subagents/ssh-target.ts`, `test/integration/ssh-lifecycle.ts`).
+
 1. `authorizedCatalog` uses the active cwd and trust by default, the pinned source for scoped children, or an authorized `profileFrom`. Apply the name allowlist and select one canonical definition independently of the destination cwd (`pi-extension/subagents/authority.ts`, `pi-extension/subagents/index.ts`).
 2. YAML parsing and validation exclude malformed profiles with file-and-field diagnostics. The nearest trusted project directory overrides global definitions by effective name; an invalid project override blocks fallback to a global profile, and uncertain invalid project identities suppress all global fallback (`pi-extension/subagents/agents.ts`).
 3. Before pane creation, the extension rejects unknown profiles, unresolved or invalid package extension selections, invalid generated Pi loadouts or runtime overrides, invalid selected MCP entries, missing or disabled MCP entries marked `required: true` (optional ones are skipped and noted by `subagents_list`), source/digest conflicts, self-spawn, missing tmux or parent state, and colliding explicit runtime names (`pi-extension/subagents/agents.ts`, `pi-extension/subagents/mcp-config.ts`, `pi-extension/subagents/index.ts`).

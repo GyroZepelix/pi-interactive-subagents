@@ -69,6 +69,10 @@ export async function submitPiInput(
   const status = await sendPiControl(binding, questionId
     ? { type: "answer", questionId, text }
     : { type: "steer", text }, { signal });
+  return describeDelivery(binding.run, name, status, questionId);
+}
+
+export function describeDelivery(run: string, name: string, status: Awaited<ReturnType<typeof sendPiControl>>, questionId?: string) {
   const target = questionId ? `question ${questionId} from "${name}"` : `subagent "${name}"`;
   const error = status === "unavailable" || status === "rejected";
   const message = status === "delivered" ? `Answer delivered to ${target}.`
@@ -77,7 +81,7 @@ export async function submitPiInput(
     : `Cannot submit to ${target}: private Pi control ${status}. No fallback or automatic retry.`;
   return {
     content: [{ type: "text" as const, text: message }],
-    details: { id: binding.run, name, status, ...(questionId ? { questionId } : {}), ...(error ? { error: message } : {}) },
+    details: { id: run, name, status, ...(questionId ? { questionId } : {}), ...(error ? { error: message } : {}) },
   };
 }
 

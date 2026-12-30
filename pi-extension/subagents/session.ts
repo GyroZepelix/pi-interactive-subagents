@@ -11,6 +11,8 @@ import {
 } from "node:fs";
 import { getSessionId as readHeaderId } from "./session-header.ts";
 export { getSessionId } from "./session-header.ts";
+import { isAlias, isProjectPath } from "./destinations.ts";
+import { isQuestionId } from "./question-protocol.ts";
 import { validLineage, type Authority } from "./authority.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -444,7 +446,22 @@ export interface ChainNameRegistryEntry {
   stateFile: string;
 }
 
-export type NameRegistryEntry = PiNameRegistryEntry | AgyNameRegistryEntry | ChainNameRegistryEntry;
+// No local or foreign session path, task text or inference credentials.
+export interface SshNameRegistryEntry {
+  harness: "ssh";
+  parentId: string;
+  sessionId: string;
+  endpoint: string;
+  host: string;
+  agent: string;
+  profileFrom: string | null;
+  model: string | null;
+  cwd: string | null;
+  defaultAppend: string | null;
+  digest: string;
+}
+
+export type NameRegistryEntry = PiNameRegistryEntry | AgyNameRegistryEntry | ChainNameRegistryEntry | SshNameRegistryEntry;
 export type NameRegistry = Record<string, NameRegistryEntry>;
 
 const PI_NAME_REGISTRY_ENTRY_FIELDS = new Set(["sessionFile", "sessionId"]);
@@ -458,6 +475,14 @@ function isNameRegistryEntry(value: unknown): value is NameRegistryEntry {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const entry = value as Record<string, unknown>;
   const keys = Object.keys(entry);
+  if (entry.harness === "ssh") {
+    const text = (value: unknown) => typeof value === "string" && isPersistedRuntimeName(value);
+    return keys.length === 11 && text(entry.parentId) && isQuestionId(entry.sessionId) &&
+      isQuestionId(entry.endpoint) && isAlias(entry.host) && text(entry.agent) &&
+      (entry.profileFrom === null || isProjectPath(entry.profileFrom)) &&
+      (entry.model === null || text(entry.model)) && (entry.cwd === null || text(entry.cwd)) &&
+      isNullableString(entry.defaultAppend) && typeof entry.digest === "string" && /^[a-f0-9]{64}$/.test(entry.digest);
+  }
   if (entry.harness === "agy" || entry.harness === "chain") {
     return (
       keys.length === EXTERNAL_NAME_REGISTRY_ENTRY_FIELDS.size &&
@@ -528,7 +553,7 @@ export function registerName(
     });
     const p = nameRegistryPath(artifactDir);
     const tmp = `${p}.tmp-${process.pid}-${Math.random().toString(16).slice(2, 8)}`;
-    writeFileSync(tmp, JSON.stringify(registry, null, 2), "utf8");
+    writeFileSync(tmp, JSON.stringify(registry, null, 2), { mode: 0o600, flag: "wx" });
     renameSync(tmp, p);
     return true;
   } catch {

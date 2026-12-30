@@ -168,7 +168,7 @@ const STRUCTURAL_FIELD_CHECKS: Array<[string, (object: Record<string, unknown>, 
   ["toolEndedAt", validateOptionalFiniteNumber],
 ];
 
-function validateActivity(value: unknown, expectedRunningChildId: string): ActivityReadResult {
+export function validateActivity(value: unknown, expectedRunningChildId: string): ActivityReadResult {
   const object = requireObject(value);
   if (!object) return invalidActivity("activity must be an object");
   if (object.version !== 1) return invalidActivity("unsupported activity version", "version");

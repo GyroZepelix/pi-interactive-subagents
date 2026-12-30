@@ -2,6 +2,8 @@
 
 ## Tool and extension isolation
 
+Local extension order, path-based replay and pane completion rules on this page apply to local launches. SSH loads capability activation before runtime control. Before publishing the socket, the direct child requires an exact supplied model match, a healthy registry, configured target access and exactly the selected built-ins plus `ask_question`. The owner submits the task only through that verified socket (`pi-extension/subagents/{ssh-target,ssh-owner,subagent-runtime-control}.ts`).
+
 New named Pi profile launches use `--no-extensions --no-builtin-tools` and do not use strict `--tools`. Explicit extension order is runtime control first, optional spawning control second, required built-in codemode/tool-search support, protected filtered MCP control when granted, canonical profile extensions in resolved order, and tool-free capability activation last (`pi-extension/subagents/index.ts`).
 
 Validated `builtin-tools` and versioned MCP support state cross the child boundary through private package-owned environment values. The trailing activation control enables selected built-ins, required support, and tools registered by declared profile extensions while excluding MCP-control-owned indirect and hidden tools from blanket activation. Pi-native direct MCP and resource tools retain their configured exposure. Declared extensions remain trusted executable grants, not per-tool sandboxes (`pi-extension/subagents/subagent-capability-activation.ts`).

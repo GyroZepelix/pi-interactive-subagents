@@ -4,7 +4,7 @@ Plan: `../plan.md`
 Mode: sliced
 Assurance: high - remote inference uses provider authority, guest isolation protects personal files and credentials, and autonomous deletion can lose unexported work.
 Review tier: high - scoped checks and focused review per slice; separate Standards and Spec reviews at each segment boundary, expanded to whole-plan scope at the final gate.
-Current: `03.02`
+Current: `03.03`
 Expected implementation sessions: 12
 Implementation starting checkpoint: `439843f47b6671059ca971a16a015a0707558964`
 
@@ -119,7 +119,7 @@ Segment gate: Prove direct and relayed execution, cache safety, reconnect and lo
 
 Boundary 03.01 -> 03.02: Concurrent launches and cache updates must not invalidate files a live child still needs.
 
-- [ ] 03.02: Run, reconnect and resume a remote Pi child (packet: `./03-02-ssh-lifecycle.md`)
+- [x] 03.02: Run, reconnect and resume a remote Pi child (packet: `./03-02-ssh-lifecycle.md`)
 
 Boundary 03.02 -> 03.03: Establish direct execution and interruption behavior before multiplexing inference traffic.
 

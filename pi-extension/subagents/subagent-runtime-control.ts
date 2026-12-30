@@ -243,6 +243,20 @@ export default function (pi: ExtensionAPI) {
     denied = parseDeniedTools(deniedToolsValue);
     renderWidget(ctx, null);
     if (runtime === undefined) return;
+    const selected = process.env.PI_SUBAGENT_DIRECT;
+    if (selected !== undefined) {
+      // Pi can resolve patterns or substitute a default on restore. Do not
+      // submit the remote task unless the exact requested model and tool
+      // surface are present and the target reports configured access.
+      const model = ctx.model;
+      const expected = [...parseDeniedTools(process.env.PI_SUBAGENT_BUILTIN_TOOLS), "ask_question"].sort();
+      if (!model || (selected && selected !== model.id && selected !== model.provider + "/" + model.id) ||
+          ctx.modelRegistry.getError() || !ctx.modelRegistry.hasConfiguredAuth(model) ||
+          JSON.stringify(pi.getActiveTools().sort()) !== JSON.stringify(expected)) {
+        ctx.shutdown();
+        return;
+      }
+    }
     const binding = sessionFile && lookupPiBinding(sessionFile, runtime);
     const file = ctx.sessionManager.getSessionFile();
     if (!binding || binding.run !== run || !file || canonicalSession(file) !== binding.session) {
