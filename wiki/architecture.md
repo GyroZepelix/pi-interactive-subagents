@@ -4,6 +4,8 @@
 
 The package is an in-process Pi extension that supervises child Pi, optional Claude Code CLI, or read-only Antigravity CLI (`agy`) processes through tmux. It does not provide a network service. Pi supplies extension lifecycle events, tool registration, session locations, and TUI rendering; tmux supplies pane/process isolation and terminal transport (`package.json`, `pi-extension/subagents/index.ts`, `pi-extension/subagents/tmux.ts`).
 
+For SSH Pi, the remote owner supervises the child in target tmux; the local pane is only a viewer. A local Gondolin destination instead confines file, search and shell tools in a Linux guest. Pi, inference and explicitly authorized integrations remain on the host (`pi-extension/subagents/ssh-target.ts`, `ssh-control.ts`, `guest.ts`, `guest-pi.mjs`).
+
 ## Sections
 
 - [Spawn and completion flow](./architecture/spawn-and-completion.md): profile discovery, pre-pane validation, surface selection, Pi/AGY/model-chain launch, watcher polling, and completion signals.

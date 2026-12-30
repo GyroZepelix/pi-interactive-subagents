@@ -609,3 +609,30 @@ Use this shape for new entries:
 - Disposition: SUPERSEDE `wiki/conventions/development.md` "limits publication to runtime source" - Include the separate destination template in package checks.
 - Verification: compared the manifest, package inventory and fixture imports with the isolated checks. Checked wiki metrics and memory safety.
 - Notes: no new observation or lint note. The pending glossary distinction is already in L1.
+
+## [2026-12-30] lint | Sandbox boundaries, runtime safety and research routing
+
+- Trigger: `/skill:wiki-lint` run, launched by Gamemaster for `261227-1548-observe-and-steer-remote-or-sandboxed-subagents`, with user-approved proposals P1, P2, P3, P4, P5, P6, P7.
+- Inputs: wiki-lint report and pre-apply metrics, [archived outcome](../spec/archive/261227-1548-observe-and-steer-remote-or-sandboxed-subagents/outcome.md), `pi-extension/subagents/{session,index,guest,guest-tree,ssh-control,ssh-target}.ts`, `guest-pi.mjs`, `wiki/AGENTS.md`, `spec/AGENTS.md` and `spec/scripts/manage-spec-item.py`.
+- Wiki pages changed: `wiki/map.md`, `wiki/architecture.md`, `wiki/conventions/runtime-safety.md` (removed), `wiki/conventions/runtime-safety/tool-and-extension-isolation.md`, `wiki/conventions/runtime-safety/resume-and-model-chain-safety.md`, `wiki/conventions/runtime-safety/shell-session-and-runtime-files.md`, `wiki/index.md`, `wiki/research/index.md`, `wiki/observations.md`, `wiki/dreams/lint-queue.md`, `wiki/log.md`.
+- Disposition: SUPERSEDE `wiki/map.md` "sandbox loadout sidecars" - P1, distinguish saved Pi replay permissions from guest confinement.
+- Disposition: SUPERSEDE `wiki/conventions/runtime-safety.md` "Child commands set `PI_SUBAGENT_ALLOWED` to exact names" - P2, qualify ordinary Pi allowlisting before the split; sandbox delegation uses a separate channel.
+- Disposition: MOVE `wiki/conventions/runtime-safety.md` "## Tool and extension isolation" - split to `wiki/conventions/runtime-safety/tool-and-extension-isolation.md` at HARD_PAGE_WORDS (P4).
+- Disposition: MOVE `wiki/conventions/runtime-safety.md` "## Model-chain safety" - split to `wiki/conventions/runtime-safety/resume-and-model-chain-safety.md` at HARD_PAGE_WORDS (P4).
+- Disposition: MOVE `wiki/conventions/runtime-safety.md` "## Name safety" - split to `wiki/conventions/runtime-safety/resume-and-model-chain-safety.md` at HARD_PAGE_WORDS (P4).
+- Disposition: MOVE `wiki/conventions/runtime-safety.md` "## Resume safety" - split to `wiki/conventions/runtime-safety/resume-and-model-chain-safety.md` at HARD_PAGE_WORDS (P4).
+- Disposition: MOVE `wiki/conventions/runtime-safety.md` "## Shell and live-input boundaries" - split to `wiki/conventions/runtime-safety/shell-session-and-runtime-files.md` at HARD_PAGE_WORDS (P4).
+- Disposition: MOVE `wiki/conventions/runtime-safety.md` "## Session replacement and stale context" - split to `wiki/conventions/runtime-safety/shell-session-and-runtime-files.md` at HARD_PAGE_WORDS (P4).
+- Disposition: MOVE `wiki/conventions/runtime-safety.md` "## Runtime files" - split to `wiki/conventions/runtime-safety/shell-session-and-runtime-files.md` at HARD_PAGE_WORDS (P4).
+- Disposition: SUPERSEDE `wiki/index.md` "Before or when changing child tool isolation" - P4, route each runtime safety leaf directly.
+- Disposition: MOVE `wiki/index.md` "Before or when changing `AGY_LOGICAL_TOOL_MAP`" - P5, retain the detailed trigger in the research hub.
+- Disposition: MOVE `wiki/index.md` "Before changing explicit Pi loading" - P5, retain the detailed trigger in the research hub.
+- Disposition: MOVE `wiki/index.md` "Before comparing local Pi sandbox runtimes" - P5, retain the detailed trigger in the research hub.
+- Disposition: DISCARD `wiki/index.md` "Durable current-state codebase knowledge" - P6, keep the index routes-only; `wiki/AGENTS.md` retains the read-first rule.
+- Disposition: DISCARD `wiki/observations.md` "**Target:** `dream/SKILL.md`" - P7, the archive helper exempts qualifying immutable episodes.
+- Disposition: DISCARD `wiki/observations.md` "For exact pre-completion Gamemaster checkpoint episodes" - P7, the prefix workaround is obsolete for qualifying episodes.
+- Disposition: DISCARD `wiki/observations.md` "records terminal archive preflight blocked by four active-item prefixes" - P7, the original incident remains in the archived outcome.
+- Disposition: DISCARD `wiki/observations.md` "Prevent deterministic archive blockers" - P7, current preflight handles this case without rewriting history.
+- Lint queue: deleted L1 - resolved by P1 in `wiki/map.md`.
+- Verification: metrics gate against the pre-apply snapshot, re-read of changed files, relative-link resolution, and `git diff --check`; results and before and after metrics are in the run report.
+- Notes: P3 adds SSH viewer and Gondolin execution boundaries. Two aged observations remain pending evidence; no Dream history or research records changed. The user accepted only the three `new-broken-link` findings caused by P4 in historical records: `wiki/dreams/2026-09-10-2217-completed-session.md:59`, `wiki/dreams/2026-12-22-1514-gamemaster-checkpoint-261222-1501-restore-default-append-system-md-for-pi-append.md:60` and `wiki/log.md:338`. The link gate remains failing; the old page was removed without a stub.

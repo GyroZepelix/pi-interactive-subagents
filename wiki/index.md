@@ -1,7 +1,5 @@
 # Wiki Index
 
-Durable current-state codebase knowledge. Read this file first when answering codebase questions.
-
 ## Start here
 
 - Before editing any file under `wiki/`, read [Wiki instructions](./AGENTS.md): scoped rules for durable memory maintenance.
@@ -19,15 +17,15 @@ Durable current-state codebase knowledge. Read this file first when answering co
 - Before or when changing session JSONL handling, saved append text, loadout/AGY/model-chain/activity sidecar schemas, or `config.json` `maxConcurrent` limits in `pi-extension/subagents/`, read [Data ownership](./architecture/data-ownership.md): authoritative files, sidecar versions, and concurrency-cap accounting.
 - Before or when changing `PI_SUBAGENT_ALLOWED` nesting, runtime name allocation, resume revalidation, watchdog thresholds, or tmux socket/buffer/pane-loss invariants in `pi-extension/subagents/`, read [Architecture invariants](./architecture/invariants.md): cross-cutting spawn, resume, status, and tmux invariants.
 - Before or when modifying the Pi version baseline, package extension fallback, Claude Stop-hook launches, AGY permission-policy handling, or `ctx.mode === "rpc"` status output in `pi-extension/subagents/`, read [Integrations and tradeoffs](./architecture/integrations-and-tradeoffs.md): harness integrations, RPC host contract, and baseline limits.
-- Before or when changing `AGY_LOGICAL_TOOL_MAP`, AGY `builtin-tools` translation, or rechecking whether agy custom agents receive `list_dir`/`grep_search`/`find_by_name`, read [AGY custom-agent tool surface](./research/agy-custom-agent-tool-surface.md): agy 1.5.x tool-drop regression, evidence, and workaround options.
-- Before changing explicit Pi loading, prompt and skill lifetimes, inference streaming, RPC child transcript access, pane controls, or sandbox isolation assumptions, read [RPC child observation and sandbox boundaries](./research/rpc-child-observation-and-isolation.md): Pi provider APIs, A.Y.A. and Blacksmith consumer behavior and evidence limits.
-- Before comparing local Pi sandbox runtimes, XDG storage lifetimes, workspace inputs, change export and retention, remote VM ownership, guest browser testing, model access, or Blacksmith's isolation guarantees, read [Local agent sandboxes](./research/local-agent-sandboxes.md): macOS options, process and network boundaries, and verification limits.
+- Before checking AGY tool exposure, Pi loading or RPC behavior, or comparing sandbox execution, storage, network and export boundaries, read [Research](./research/index.md): upstream evidence, external-runtime comparisons and verification limits.
 
 ## Conventions
 
 - Before setting up the repository, running unit, integration, or package checks, or following the change workflow, read [Development](./conventions/development.md): prerequisites, verification tiers, test organization, package shape, change workflow, and current limitations.
 - Before or when parsing, validating, documenting, or changing agent profiles, `APPEND_SYSTEM.md` selection, registries, skills, MCP selections, or model chains in `pi-extension/subagents/` or `docs/agent-definitions.md`, read [Agent profiles](./conventions/agent-profiles.md): profile discovery, validation, capabilities, and defaults.
-- Before or when changing child tool isolation, MCP or extension loading, AGY permission boundaries, resume snapshots, tmux input, or session shutdown handling in `pi-extension/subagents/`, read [Runtime safety](./conventions/runtime-safety.md): isolation, resume, shell/live-input, and stale-context invariants.
+- Before changing child tool isolation, extension or MCP loading, relay authorization, guest adapters, skill boundaries or AGY permissions, read [Tool and extension isolation](./conventions/runtime-safety/tool-and-extension-isolation.md): Pi, SSH, Gondolin and AGY execution boundaries.
+- Before changing model-chain isolation, runtime naming, local Pi or AGY replay, orphan detection or claim ownership, read [Resume and model-chain safety](./conventions/runtime-safety/resume-and-model-chain-safety.md): chain, name and local replay invariants.
+- Before changing shell escaping, tmux input, local pane completion, session shutdown or runtime sidecars, read [Shell, session and runtime file safety](./conventions/runtime-safety/shell-session-and-runtime-files.md): live input, local completion, stale context and runtime persistence.
 - Before editing TypeScript modules or unit tests under `pi-extension/subagents/*.ts` or `test/test.ts`, read [TypeScript modules](./conventions/typescript-modules.md): ESM imports, module boundaries, and test seams.
 
 ## Reflection and recall

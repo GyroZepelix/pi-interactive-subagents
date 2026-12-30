@@ -14,7 +14,7 @@
 | `pi-extension/subagents/agy.ts` | Pure AGY read-tool translation, generated primary-agent serialization, command construction, strict JSON result parsing, structured terminal provider evidence, and exact resume-state persistence/validation. |
 | `pi-extension/subagents/model-chain.ts` | Pure exhaustion classification, bounded attempt provenance, sequential injected controller, and strict atomic chain-sidecar persistence/validation. |
 | `pi-extension/subagents/tmux.ts` | tmux availability, split and detached (`-L pi-subagents`) pane lifecycle, socket-qualified handle routing through an injectable transport, pane tags and live-pane lookup, command delivery, screen capture, layout balancing, and completion polling. |
-| `pi-extension/subagents/session.ts` | Session JSONL helpers, session seeding, persistent name registry, sandbox loadout sidecars, result extraction, and usage summaries. |
+| `pi-extension/subagents/session.ts` | Session JSONL helpers, session seeding, persistent name registry, saved Pi loadout sidecars (`.loadout.json`), result extraction, and usage summaries. A saved loadout records replay permissions, not VM isolation. A configured sandbox destination runs file, search and shell tools in Gondolin; Pi, inference and approved host integrations remain on the host. |
 | `pi-extension/subagents/activity.ts` | Versioned activity snapshot schema, validation, and atomic recorder. |
 | `pi-extension/subagents/status.ts` | Strict status config and the starting/active/waiting/stalled/running state machine. |
 | `pi-extension/subagents/subagent-runtime-control.ts` | Child-side tools widget, auto-exit decisions, activity events, protected `ask_question`, and parent-question signaling. |
