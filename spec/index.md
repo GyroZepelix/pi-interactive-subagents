@@ -11,7 +11,6 @@ Repository-local planning and execution artifacts.
 <!-- spec-items:active:start -->
 | Item | Kind | Status | Updated |
 | --- | --- | --- | --- |
-| [Observe and steer remote or sandboxed subagents](./active/261227-1548-observe-and-steer-remote-or-sandboxed-subagents/plan.md) | work-item | planned | 2026-12-28 |
 <!-- spec-items:active:end -->
 
 ## Archive
@@ -43,6 +42,7 @@ Repository-local planning and execution artifacts.
 | [Optional and required MCP servers in agent profiles](./archive/261125-1133-optional-and-required-mcp-servers-in-agent-profiles/plan.md) | work-item | completed | 2026-11-25 |
 | [Batch several questions into one ask_question call](./archive/261208-1524-batch-several-questions-into-one-ask-question-call/plan.md) | work-item | completed | 2026-12-08 |
 | [Restore default APPEND_SYSTEM.md for Pi append-mode subagents](./archive/261222-1501-restore-default-append-system-md-for-pi-append-mode-subagents/plan.md) | work-item | completed | 2026-12-22 |
+| [Observe and steer remote or sandboxed subagents](./archive/261227-1548-observe-and-steer-remote-or-sandboxed-subagents/plan.md) | work-item | completed | 2026-12-30 |
 <!-- spec-items:archive:end -->
 
 ## Templates

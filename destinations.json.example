@@ -1,0 +1,14 @@
+{
+  "lab": {
+    "type": "ssh",
+    "connection": "replace-with-verified-login",
+    "graceSeconds": 1800,
+    "inheritSkills": "none"
+  },
+  "guest": {
+    "type": "sandbox",
+    "image": "development",
+    "allowedHosts": ["example.com"],
+    "inheritSkills": "none"
+  }
+}

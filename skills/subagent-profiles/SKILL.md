@@ -43,6 +43,8 @@ Write and edit profile files for the `subagent` tool correctly. The complete, au
 | `skills` (alias `skill`) | empty | The child should be able to discover specific skills (registry first, then ambient). Each is passed with `--skill`; nothing is invoked at startup. Unknown names invalidate the profile. Use one alias, not both. |
 | `inherit-skills` | `true` | Set `false` so a Pi child loads only the listed skills (`--no-skills`). With `true`, a same-named ambient skill wins over a registry skill. Flat Pi profiles only. |
 | `subagent_agents` | empty (no nesting) | The child may spawn other profiles; lists the exact names it may spawn. Never put spawning tools in `builtin-tools`. |
+| `subagent_profile_sources` | empty | Flat Pi delegator only: YAML array of additional canonical trusted project roots for nested `profileFrom`. |
+| `subagent_hosts` | empty | Flat Pi delegator only: YAML array of additional configured destination aliases. Neither list replaces `subagent_agents`. |
 | `auto-exit` | `true` for Pi | Set `false` only for a hands-on child the user works in directly; it then waits in its pane until the user exits. |
 | `interactive` | inverse of resolved `auto-exit` | Rarely. It only controls whether stall and recovery transitions wake the parent. |
 | `background` | `false` | Set `true` so new spawns run on the private detached tmux server (`tmux -L pi-subagents attach` to watch) instead of splitting the parent's tmux window. Spawn-only: a resume inside tmux still splits. Without a tmux client every child is detached anyway. |
@@ -77,9 +79,17 @@ mcp-servers:
 
 For Pi profiles and `cli: pi` chain targets, omitted `auto-exit`, `system-prompt`, and `session-mode` now mean `true`, `append`, and `lineage-only`. Earlier releases meant `false` (child waits forever after answering), "body in the task", and `standalone`. Do not add these three lines just to restate the defaults; add them only to opt out. Set `system-prompt: task` to keep the old body-in-task routing.
 
-In append mode the trusted `<child-cwd>/.pi/APPEND_SYSTEM.md` takes precedence over `<child-agent-dir>/APPEND_SYSTEM.md`. The child gets at most one default, then the unchanged body. Resume replays the saved text even after edits or trust changes; spawn fresh to refresh it.
+In ordinary local append mode the trusted `<child-cwd>/.pi/APPEND_SYSTEM.md` takes precedence over `<child-agent-dir>/APPEND_SYSTEM.md`. The child gets at most one default, then the unchanged body. Resume replays the saved text even after edits or trust changes; spawn fresh to refresh it.
 
 Check inherited instructions for unavailable tools. Flat and native-resumed Pi children have `ask_question`, not the parent's `ask_user_question`. Autonomous chain attempts have neither.
+
+## Writing portable roles
+
+- `host`, `workspace` and `profileFrom` are call arguments, **not frontmatter**. Check the same trusted catalog with `subagents_list({ profileFrom: "/absolute/project" })`. A cwd does not select a profile. Nested switches require grants throughout the chain. Never add operator approvals to a project.
+- Use standalone or lineage-only Pi, not fork. Prefer an exact `provider/model-id`. Use a normalized relative cwd without `..` for portability (SSH login home or guest `/workspace`). Alternate and portable append lookup uses the trusted source project, else the launching Pi default. Review what will be sent. Resume checks scoped grants.
+- Explicit skills remain selected. Destination `inheritSkills` adds none, named enabled globals or all unless the role opts out. Check real named skill directories, scripts and declared sibling `support` in the operator's `destinations.json`. Skills grant no tools.
+- SSH requires a flat non-delegating Pi role. No extensions, codemode or required MCP; optional servers are omitted. Only absent target credentials can shift inference cost to the parent. Do not copy credentials or assume local prerequisites are installed there.
+- A sandbox can also select a chain's sole non-fork Pi target, without fallback. Grant only needed guest tools (no PowerShell). Nested roles share the guest and cannot switch destinations. Bash can change shared files; omit it for read-only roles. Check the root skill ceiling. Host integrations including indirect support require separate exact operator approval and run **outside guest isolation**. Do not broaden permissions to make a launch succeed. See `docs/agent-definitions.md` before using exceptions.
 
 ## Harness restrictions
 

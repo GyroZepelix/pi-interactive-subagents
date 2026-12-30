@@ -45,6 +45,7 @@ A live subagent spawned from the current Pi session exercises the package copy t
 - **Keep fixture sessions out of the agent root.** Pi 1.1.0 startup moves session JSONL files directly under `PI_CODING_AGENT_DIR` into session subdirectories. Use a separate agent directory so `--session` still names the seeded file (`test/integration/pi-control.test.ts`, Pi `dist/migrations.js`, `migrateSessionsFromAgentRoot`).
 - **Separate Pi RPC probe output by stream.** In Pi 1.1.0, extension writes to `process.stdout` appear on stderr. Read the probe's active-tool event there and parse `get_commands` replies from stdout (`test/integration/fixtures/ssh-check.mjs`).
 - **Check cache state before interpreting SSH bootstrap counts.** The cold assertion assumes a fresh cache. A changed runtime can reuse verified files from older versions. Use `A6_WARM_RETRY=1` only when both requested bundles are already staged; zero transfers prove warm reuse, not a cold launch (`test/integration/ssh-bootstrap.ts`, `pi-extension/subagents/ssh-cache.mjs`).
+- **Keep Pi peers local in the SSH cache fixture.** The second runtime copy imports Pi through `destinations.ts` and `mcp-config.ts`. Link the worktree's `node_modules` beside the temporary `runtime/` so Node can resolve it. Do not add peers to the SSH transfer manifest (`test/integration/fixtures/ssh-material.ts`, `pi-extension/subagents/ssh-bootstrap.ts`).
 - **Set `SHELL=/bin/bash` for macOS tmux tests with a fresh HOME.** The zsh first-run prompt consumed the first character of the detached recorder command, causing a timeout before `READY` (`test/integration/tmux-surface.test.ts`).
 - `test/integration/subagent-lifecycle.test.ts` performs real Pi and model interactions and writes markers under `/tmp`.
 - **A full integration run can fail one unrelated live-model, screen-pattern, or pane-focus test intermittently** - Rerun only that test with `--test-name-pattern` before treating it as a regression, and record both results. (verification of items 261112-1059 and 261112-1435 under `spec/archive/`)
@@ -53,7 +54,7 @@ A live subagent spawned from the current Pi session exercises the package copy t
 
 ## Package shape
 
-`package.json` limits publication to runtime source, `skills/`, `docs/agent-definitions.md`, `README.md`, `LICENSE`, and `config.json.example`. Package dry-run output must exclude `spec/`, `wiki/`, tests, repository instructions, and repository-only `agent-examples/`.
+Check `npm pack --dry-run --json` against `package.json`: runtime source, `skills/`, `docs/agent-definitions.md`, `README.md`, `LICENSE` and both examples. `config.json.example` is the status fallback; `destinations.json.example` is only a template for user-owned XDG configuration. Exclude `spec/`, `wiki/`, tests, repository instructions and `agent-examples/`.
 
 ## Change workflow
 

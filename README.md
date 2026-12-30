@@ -45,6 +45,28 @@ tmux new -A -s pi 'pi'
 
 Pi started outside tmux still spawns subagents, on the detached server described below.
 
+## Choosing a destination
+
+Start with a [Pi profile](#agent-setup). Ordinary calls need no new settings.
+For an additional target, use the [destination example](destinations.json.example)
+as a template for a **separate**, user-owned `destinations.json` (0600)
+under `$XDG_CONFIG_HOME/dgjalic/pi-interactive-subagents/` (default
+`~/.config/dgjalic/pi-interactive-subagents/`). Keep only intended aliases,
+replace placeholders and protect the directory (0700). Do not put these
+grants in a project, profile or the package's status config.
+
+| Selection | Where work happens | What to check first |
+| --- | --- | --- |
+| Omit `host` outside confinement | Ordinary local harness | Local permissions. A tool allowlist isn't OS isolation. |
+| [SSH](docs/agent-definitions.md#ssh-bootstrap-and-control) | Interactive Pi in target tmux, local viewer | Trusted login and host key, existing Pi and tools. Task, instructions and selected skills cross the boundary. Target credentials win; **absent** access alone can bill the parent's provider. |
+| [Gondolin](docs/agent-definitions.md#local-gondolin-sandbox) | Host Pi and inference, guest file and shell operations | Verified local Apple Silicon bundle and [workspace](#private-workspaces). Public web can disclose inputs. Any approved host integration runs **outside** guest restrictions. |
+
+For a first check use a non-sensitive task, an explicit model and a minimal
+role. Check the [control list](#direct-terminal-and-rpc-control) for the run
+and, for SSH, its inference route. Do not retry an uncertain submission.
+The extension provisions neither login credentials nor VM dependencies.
+It does not run Gondolin over SSH.
+
 ## Headless and background mode
 
 When `$TMUX` is unset and the tmux binary is available, every spawn and resume runs in its own detached session on the private per-user server `tmux -L pi-subagents`. No configuration is needed, and launch scripts, completion files, message delivery, `ask_question`, and resume work exactly as in split panes. A profile with `background: true` sends new spawns to the same detached server even inside tmux, so the parent window is not split. A later resume of that child inside tmux opens a split pane, because `background` applies only to spawning.
@@ -60,7 +82,19 @@ The server starts with the environment of the parent that first used it and exit
 
 ### Parent exit and restart
 
-The extension never kills children when the parent exits or reloads. A child keeps running, but its result is not delivered to a later parent automatically; it remains in the child's session file. Its pane also stays open after the child finishes (at a shell prompt), inside tmux as well as on the detached server; close it with `tmux kill-pane` (add `-L pi-subagents` for detached panes) once you no longer need it. Every child pane is tagged with its session path (tmux pane option `@pi_subagent_session`) and its completion file. When a restarted parent sends `subagent_message` to a name whose tagged pane is still running, the message is submitted to the live child instead of resuming a second process on the same session file, and the reply says that the result will not arrive automatically. A still-running AGY child rejects the message. If tmux cannot answer the lookup, the resume is refused with a retry message. Hosts that need results should keep the parent alive while children run (see the `subagents` status below).
+**Ordinary local children:** the extension does not kill them when the parent exits or reloads. A child keeps running, but its result is not delivered to a later parent automatically; it remains in the child's session file. Its pane also stays open after the child finishes (at a shell prompt), inside tmux as well as on the detached server; close it with `tmux kill-pane` (add `-L pi-subagents` for detached panes) once you no longer need it. Every child pane is tagged with its session path (tmux pane option `@pi_subagent_session`) and its completion file. When a restarted parent sends `subagent_message` to a name whose tagged pane is still running, the message is submitted to the live child instead of resuming a second process on the same session file, and the reply says that the result will not arrive automatically. A still-running AGY child rejects the message. If tmux cannot answer the lookup, the resume is refused with a retry message. Hosts that need results should keep the parent alive while children run (see the `subagents` status below).
+
+**SSH:** closing a viewer is not a stop. A disconnected target can continue
+under its own account until the grace deadline (default 30 minutes); relay
+needs a live parent. Expiry stops the child but retains its session. Restart
+does not scan for or adopt workers. Continue explicitly by name from the
+same parent session; ambiguous liveness blocks a second writer.
+
+**Sandbox:** parent shutdown revokes guest access. The VM can stop when
+the whole tree is idle. Private files survive until explicit removal.
+Continue by name in the original session, or adopt an inactive workspace
+in another authorized main session and launch a new role with its ID.
+Adoption restores neither the old conversation nor SSH control.
 
 ### RPC status contract
 
@@ -125,7 +159,7 @@ Inspect the requested area and report concise findings with file references.
 
 Pi profiles that omit `auto-exit`, `system-prompt`, or `session-mode` now default to `auto-exit: true`, `system-prompt: append`, and `session-mode: lineage-only`: the child finishes and reports back on its own, its body is appended to Pi's system prompt, and its session nests under the parent in `/resume`. Earlier releases defaulted to a child that waited in its pane, a body inserted into the task, and a standalone session, so profiles that relied on omitted fields behave differently. Opt out per profile with `auto-exit: false`, `system-prompt: task` (body in the first message ahead of the task, the old behavior) or `replace`, or `session-mode: standalone` (or `fork`). AGY and Claude profiles and resumes of existing children are unchanged. See [Pi defaults for omitted fields](docs/agent-definitions.md#pi-defaults-for-omitted-fields).
 
-In append mode, a new Pi child gets one default before the profile body: the trusted `<child-cwd>/.pi/APPEND_SYSTEM.md` if present, otherwise `<child-agent-dir>/APPEND_SYSTEM.md` if present. Set `disable-default-append-system: true` (YAML boolean, default `false`) on a flat Pi profile or an individual `cli: pi` chain target to append just the body. Resume reuses the saved text even after edits or trust changes; spawn fresh to pick up changes. See [Body routing](docs/agent-definitions.md#body-routing).
+In append mode, an ordinary local Pi child gets at most one default before the profile body: the trusted `<child-cwd>/.pi/APPEND_SYSTEM.md` if present, otherwise `<child-agent-dir>/APPEND_SYSTEM.md` if present. Set `disable-default-append-system: true` (YAML boolean, default `false`) on a flat Pi profile or an individual `cli: pi` chain target to append just the body. Resume reuses the saved text even after edits or trust changes; spawn fresh to pick up changes. See [Body routing](docs/agent-definitions.md#body-routing).
 
 The package also ships a `subagent-profiles` skill that guides agents when they create or edit profile files.
 
@@ -315,8 +349,10 @@ subagent({ agent: "implementer", name: "dark-mode", task: "Implement the toggle"
 | `task` | Yes | Task sent to the child |
 | `name` | No | Runtime display and addressing name. Omitted names are suffixed when needed; colliding explicit names are rejected |
 | `model` | No | Non-empty model override for a flat profile; rejected when the profile declares `model-chain` |
-| `cwd` | No | Non-empty working-directory override, trimmed and resolved from the active context when relative |
-| `profileFrom` | No | Canonical trusted project root for flat Pi profiles, also accepted by `subagents_list` |
+| `cwd` | No | Local override relative to active context, SSH path absolute or relative to login home, sandbox path relative to `/workspace` |
+| `profileFrom` | No | Canonical trusted source project root, also accepted by `subagents_list`. Independent of `cwd`. |
+| `host` | No | Configured SSH or local sandbox alias, not a path, address or profile field |
+| `workspace` | No | Sandbox root only: `snapshot`, `empty` or a controlled workspace ID |
 
 See [alternate catalogs](docs/agent-definitions.md#alternate-catalogs-and-destination-preflight) for source prompt selection and nested grants. For a flat Pi role, `host` selects a [configured SSH destination](docs/agent-definitions.md#ssh-bootstrap-and-control) with target-first inference. Only absent credentials allow the same model to use the parent account. A [configured Gondolin destination](docs/agent-definitions.md#local-gondolin-sandbox) instead keeps Pi and inference on this host. Nested roles share one guest and workspace with separate tool grants. A chain uses only its sole non-fork Pi target. File, search and shell operations run in the guest; [explicitly trusted integrations](docs/agent-definitions.md#trusted-sandbox-integrations) run on the host. There is no local fallback.
 
@@ -342,9 +378,9 @@ Names are unique within one parent session and remain registered after a child f
 - A running AGY child rejects active messages without writing to its pane. Wait for the one-shot run to finish.
 - When a Pi child has a pending `ask_question`, only the matching child acknowledgment reports delivery. A timeout remains unconfirmed and never resends. Other socket messages report submission, even when Pi is waiting.
 - A finished Pi child resumes asynchronously and later reports another result.
-- A child left running by an earlier parent process is identified through its tagged pane instead of being resumed. Socket runs still require the matching live socket; only verified legacy launches use pane input. See [Parent exit and restart](#parent-exit-and-restart).
+- An ordinary local child left running by an earlier parent process is identified through its tagged pane instead of being resumed. Socket runs still require the matching live socket; only verified legacy launches use pane input. See [Parent exit and restart](#parent-exit-and-restart).
 - A successfully completed AGY child resumes asynchronously by its exact persisted conversation ID and immutable launch-time capability snapshot, including the exact additional workspace list. Existing version 1 snapshots replay their original boundary without acquiring the current parent cwd. Missing, malformed, mismatched, unavailable, or concurrently claimed state fails before pane creation.
-- Ordinary local Pi resume replays a strictly validated launch-time capability snapshot. It does not reread the profile or package settings. Sandbox continuation rechecks the role, model, destination, skills and workspace ownership before opening a fresh guest.
+- Ordinary local Pi resume replays a strictly validated launch-time capability snapshot. Unscoped replay does not reread the profile or package settings. Scoped grants are revalidated. Sandbox continuation rechecks the role, model, destination, skills and workspace ownership before opening a fresh guest.
 - New version 2 snapshots retain selected built-ins, ordered canonical profile extension paths, MCP support state, and non-secret server references. Resume uses current extension contents and revalidates each exact MCP source/digest before pane creation; missing, disabled, malformed, changed, source-mismatched, non-canonical, duplicated, or reserved state is refused with fresh-spawn guidance.
 - Existing valid strict `toolAllowlist` snapshots remain resumable through their legacy `--tools` path and are not rewritten automatically.
 - A finished `cli: claude` child cannot be resumed through `subagent_message`.
@@ -358,7 +394,7 @@ Inherited instructions are not rewritten to match child tools. Flat and native-r
 
 An unconfirmed live message is ambiguous: the child may already have accepted it. The extension never kills the pane or replays the message automatically.
 
-If a child remains unresponsive, inspect its pane and session first. To recover explicitly, find the target child pane with `tmux list-panes -a -F '#{pane_id} #{pane_title} #{pane_current_command}'` (add `-L pi-subagents` for detached children), then terminate only that child process or pane (for example, `tmux kill-pane -t %42`). Do not terminate the parent Pi pane. The watcher reports the interruption and removes the stale running entry. Pi preserves its registered session for explicit same-name recovery; review it before replaying work. AGY advertises same-name recovery only when a valid earlier conversation snapshot is still replayable, so an interrupted initial AGY run is not resumable. Finished Claude sessions remain non-resumable.
+For an ordinary local child, inspect its pane and session first. Closing a pane alone does not prove process exit. Never use viewer loss as evidence that an SSH worker stopped or that a workspace is idle. To recover explicitly, find the target child pane with `tmux list-panes -a -F '#{pane_id} #{pane_title} #{pane_current_command}'` (add `-L pi-subagents` for detached children), then terminate only that child process or pane (for example, `tmux kill-pane -t %42`). Do not terminate the parent Pi pane. The watcher reports the interruption and removes the stale running entry. Pi preserves its registered session for explicit same-name recovery; review it before replaying work. AGY advertises same-name recovery only when a valid earlier conversation snapshot is still replayable, so an interrupted initial AGY run is not resumable. Finished Claude sessions remain non-resumable.
 
 ## Security model
 
@@ -374,7 +410,7 @@ A declared extension is a grant to execute the complete trusted extension with t
 
 Child extension order is protected runtime control first, optional spawning control second, required built-in codemode/tool-search support, protected filtered MCP control when granted, selected profile extensions in resolved order, and tool-free capability activation last. This keeps framework and selected ambient MCP names protected while preserving Pi-native exposure and activating selected built-ins and trusted extension tools before model requests. Nested spawning is granted only by a non-empty `subagent_agents` field, and `PI_SUBAGENT_ALLOWED` pins the child to those effective names. Listing spawning controls under `builtin-tools` is invalid.
 
-Project profiles require `ctx.isProjectTrusted()`. A project `APPEND_SYSTEM.md` requires trust in the child's working directory under its effective Pi agent directory. `builtin-tools` and `extensions` are Pi-only for `cli: claude` and make such a profile invalid, even when explicitly empty. For `cli: agy`, `builtin-tools` is the strict native-tool allowlist; Pi extensions and lifecycle fields are unsupported and explicitly rejected.
+Project profiles require `ctx.isProjectTrusted()`. Ordinary local append lookup checks trust in the child's working directory. Alternate catalogs and portable launches instead use the trusted source project or launching Pi's global default. `builtin-tools` and `extensions` are Pi-only for `cli: claude` and make such a profile invalid, even when explicitly empty. For `cli: agy`, `builtin-tools` is the strict native-tool allowlist; Pi extensions and lifecycle fields are unsupported and explicitly rejected.
 
 For `model-chain`, all flat target and lifecycle fields are rejected at the top level. The profile body, identity, cwd, and read built-ins are shared. Each target owns only its documented harness fields, and Pi extension selectors use the same exact read-only package resolution as flat profiles. Exhaustion matching accepts durable quota, usage-limit, subscription, billing, budget, and depleted-credit wording plus bare terminal 429 and `resource_exhausted` separator/case variants. Bare 429 and resource exhaustion may represent temporary throttling; choosing fallback on those signals intentionally accepts that ambiguity. Attempt provenance stores only target index/count, harness, model, elapsed time, outcome, and a fixed bounded reason—never task text or raw provider payloads.
 
@@ -428,13 +464,14 @@ npm test
 node --test --test-concurrency=1 test/integration/mcp-capability.test.ts
 node --test test/integration/pi-control.test.ts
 node --test test/integration/human-control.test.ts  # tmux, Python 3 PTY, offline Pi CLI
+node --test test/workspace.test.ts  # disposable Git projects and XDG roots
 node --test test/ssh-bootstrap.test.ts test/ssh-control.test.ts test/inference.test.ts  # simulated transport, Python 3, no SSH access
 PI_OFFLINE=1 node test/integration/inference-auth.ts  # isolated synthetic SDK auth, use a clean environment
 npm pack --dry-run --json
 git diff --check
 ```
 
-The package dry run should contain runtime files, `skills/subagent-profiles/SKILL.md`, this README, `LICENSE`, `config.json.example`, and `docs/agent-definitions.md`. It should not contain `spec/`, `wiki/`, tests, or repository instructions.
+The package dry run should contain runtime files, `skills/subagent-profiles/SKILL.md`, this README, `LICENSE`, `config.json.example`, `destinations.json.example`, and `docs/agent-definitions.md`. Verify the extension entry, SSH helpers, guest adapters and `workspace.py`, not just the file count. It should not contain `spec/`, `wiki/`, tests, or repository instructions.
 
 The tmux surface test does not invoke a model. Run it in a controlled tmux session; an active Pi TUI can compete with its pane-focus assertions. The detached-server cases also run without a tmux client, where the split-pane cases are skipped.
 
@@ -478,6 +515,14 @@ additional `invalid` and one `exhausted` target call, no other target calls
 and no synthetic parent credentials in the target session or cache. This
 test also cancels a child, disconnects during inference and replaces the
 parent. Apply the same approval, login isolation and disposal rules.
+
+The manual guest proofs are outside the test glob. In a source checkout
+follow `test/integration/gondolin/README.md` with separate approval for
+downloads, native execution, public requests and disposal. Use pristine
+inputs for each proof. The integrated non-model configuration tested here
+was Darwin arm64, Node 26.15.1, Pi 1.1.0, tmux 3.8a, with Linux arm64
+Node 24.23.0, Pi 1.1.0 and tmux 3.3a for SSH. These are tested combinations,
+not promises about other SDK versions, live accounts or remote VM support.
 
 ## Upstream tracking
 

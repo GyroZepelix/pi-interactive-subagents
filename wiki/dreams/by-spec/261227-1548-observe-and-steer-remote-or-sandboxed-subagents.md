@@ -1143,3 +1143,54 @@ Outcome: retained learning
 - **Session evidence or selection reason:** The pane-loss probe left both processes present. The revised proof quit Pi, checked MCP PIDs and showed the child still had its guest.
 - **Expected future benefit:** Verify actual teardown rather than inferring it from a vanished pane.
 - **Why this tier:** Specific to the manual integration fixture.
+
+## Gamemaster checkpoint: 261227-1548-observe-and-steer-remote-or-sandboxed-subagents/04.04
+
+Date: 2026-12-30
+Dream log: [2026-12-30-2139-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md](../2026-12-30-2139-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md)
+Outcome: retained learning
+
+### Published package versus checkout
+
+- **Exact written text:**
+
+```markdown
+The ESM Pi package registers `pi-extension/subagents/index.ts` and ships the agent-definition reference, the `subagent-profiles` skill, status and destination examples, and the Claude Code completion-hook plugin. Profiles are user-managed. Run tests from the source checkout, not the published package (`package.json`, `docs/agent-definitions.md`, `test/`).
+```
+
+- **Destination and classification:** `wiki/overview.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/overview.md:9` "and unit plus live integration tests" - Tests are checkout-only; both examples ship.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The exact 50-file dry run included both examples and no tests.
+- **Expected future benefit:** Use the checkout for tests instead of expecting a suite in a Pi install.
+- **Why this tier:** This corrects the project overview of the deliverable.
+
+### Package example checks
+
+- **Exact written text:**
+
+```markdown
+Check `npm pack --dry-run --json` against `package.json`: runtime source, `skills/`, `docs/agent-definitions.md`, `README.md`, `LICENSE` and both examples. `config.json.example` is the status fallback; `destinations.json.example` is only a template for user-owned XDG configuration. Exclude `spec/`, `wiki/`, tests, repository instructions and `agent-examples/`.
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/development.md:56` "limits publication to runtime source" - The published list omitted the destination template.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The final manifest and dry run included both examples; isolated parsing and preflight used separate locations.
+- **Expected future benefit:** Check both examples without mistaking the template for an active grant.
+- **Why this tier:** This changes the package verification procedure, not profile semantics.
+
+### Local peers for the second runtime
+
+- **Exact written text:**
+
+```markdown
+- **Keep Pi peers local in the SSH cache fixture.** The second runtime copy imports Pi through `destinations.ts` and `mcp-config.ts`. Link the worktree's `node_modules` beside the temporary `runtime/` so Node can resolve it. Do not add peers to the SSH transfer manifest (`test/integration/fixtures/ssh-material.ts`, `pi-extension/subagents/ssh-bootstrap.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/architecture/data-ownership.md:11` "a fixed runtime file list" - The transfer boundary does not explain peer lookup by the local staging copy.
+- **Admission basis:** `observed failure prevention`
+- **Session evidence or selection reason:** The second local import failed in mcp-config.ts. With worktree peers beside the copy, the standalone tests and real cold SSH bootstrap passed.
+- **Expected future benefit:** Diagnose local module resolution before changing remote staging or cache counts.
+- **Why this tier:** This failure belongs to SSH fixture maintenance, not general runtime setup.

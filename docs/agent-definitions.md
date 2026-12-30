@@ -58,7 +58,13 @@ relative XDG settings are ignored), separate from legacy status config:
 }
 ```
 
-Only configured aliases resolve. There is no SSH discovery or installation. Portable preflight accepts standalone and
+The [shipped example](../destinations.json.example) starts without skill
+inheritance and restricts guest web access to one example hostname. The
+example above instead assumes the global `review` skill and its sibling
+`shared` directory exist. Aliases start with an ASCII letter or digit and
+may then also contain dots, underscores or hyphens. One malformed destination
+invalidates the file. Only configured aliases resolve. OpenSSH must already
+know and trust the login. No SSH discovery or dependency installation. Portable preflight accepts standalone and
 lineage-only Pi roles, not fork. It rejects unmapped mandatory capabilities
 (including extensions, required MCP and codemode on SSH), and reports omitted
 optional MCP. It captures the launching source's default append text before
@@ -121,7 +127,7 @@ is the `image` alias, not a path). Use a canonical, owner-only directory
   has already run untrusted work. Each VM boots a disposable copy.
 
 Only `/workspace` persists. `/skills/<name>/SKILL.md` and approved support
-files are read-only. Keep links in guest-local paths, not in the private
+files are read-only. A role needs a granted reader to use them. Keep links in guest-local paths, not in the private
 store, which supports regular files and directories. Supply inputs through
 `subagent_workspace` while stopped or between tools; retry conflicts after
 checking current versions. Live parent access drains and pauses guest VFS
@@ -331,7 +337,7 @@ Malformed YAML, unknown keys, invalid values, and invalid field types exclude th
 | `disable-default-append-system` | YAML boolean | `false`. Set `true` to append just the body instead of also inheriting `APPEND_SYSTEM.md`. Only on flat Pi profiles and individual `cli: pi` chain targets. No effect in `replace` or `task` mode. |
 | `system-prompt` | `append`, `replace`, or `task` | `append` for Pi when omitted. `append` and `replace` pass the body through the corresponding Pi system-prompt flag; `task` places it in the child's first message ahead of the task. See [Body routing](#body-routing). |
 | `session-mode` | `standalone`, `lineage-only`, or `fork` | `lineage-only` for Pi when omitted. See [Session modes](#session-modes). |
-| `cwd` | Non-empty string | Active context cwd. Absolute values are used directly. Relative profile values resolve from the global Pi agent directory; a runtime `cwd` override resolves from the active context cwd. |
+| `cwd` | Non-empty string | Locally, relative profile values resolve from the global Pi agent directory; a runtime override resolves from the active context cwd. Portable paths must be normalized without `..`: relative to `/workspace` in a sandbox, absolute or relative to login home on SSH. |
 | `cli` | `pi`, `claude`, or `agy` | `pi`. See [Antigravity CLI](#antigravity-cli) and [Claude CLI limitations](#claude-cli-limitations). |
 | `disable-model-invocation` | YAML boolean | `false`. When true, hides the profile from `subagents_list`; an exact permitted name remains directly spawnable. |
 | `model-chain` | YAML array of at least two target mappings | Optional ordered AGY/Pi fallback targets. When present, all flat target/lifecycle fields are forbidden. See [Model chains](#model-chains). |
@@ -533,7 +539,13 @@ New Pi capability snapshots store only each server's ordered name, canonical sou
 
 ### Which default is appended?
 
-When preparing a new Pi append-mode launch, the extension selects **one** file: the trusted `<child-cwd>/.pi/APPEND_SYSTEM.md` if present, otherwise `<child-agent-dir>/APPEND_SYSTEM.md`. It never searches ancestor directories. If neither is available or you set `disable-default-append-system: true`, only the profile body is appended. In `replace` and `task` modes Pi handles default append discovery itself.
+When preparing an ordinary local Pi append-mode launch, the extension selects **one** file: the trusted `<child-cwd>/.pi/APPEND_SYSTEM.md` if present, otherwise `<child-agent-dir>/APPEND_SYSTEM.md`. It never searches ancestor directories. If neither is available or you set `disable-default-append-system: true`, only the profile body is appended. For ordinary local `replace` and `task`, Pi handles default append discovery itself.
+
+Alternate catalogs and portable append-mode launches use the trusted source
+project's `.pi/APPEND_SYSTEM.md`, then the launching agent directory as
+fallback. Never rely on the SSH or guest cwd to supply the default. Review
+the text before transferring it. Opt-out suppresses the default, not the
+role. Portable replay checks current authority even when reusing saved text.
 
 The active trust decision applies only when both the working directory and Pi agent directory match. Otherwise the extension checks the child's Pi trust store. Only when no decision exists can `defaultProjectTrust: always` in the child's agent-directory settings grant trust. It never prompts for trust or takes permission from project settings.
 
@@ -578,13 +590,20 @@ Coordinate the task and delegate only when useful.
 
 ## Runtime names and resume
 
+The snapshot details below describe local launches. See [SSH recovery](#ssh-bootstrap-and-control)
+and [sandbox continuation](#local-gondolin-sandbox) for their separate bindings.
+Pi sockets use private, owner-only runtime storage under a short, absolute
+`XDG_RUNTIME_DIR` (0700), otherwise `/tmp/pi-sa-<uid>`, with suffix
+`dgjalic/pi-interactive-subagents/`. Do not share these directories or
+treat socket files as durable sessions.
+
 `name` in a `subagent` tool call is a runtime display and addressing name, separate from the profile's effective name. If omitted, the extension uses the profile name and adds `-2`, `-3`, and so on when needed. An explicit name is never auto-suffixed: it is rejected when already running, reserved by an in-flight launch, or registered in the current parent session.
 
-Each new Pi launch stores a strict snapshot beside the child session. It contains selected built-ins, ordered canonical profile extension paths, explicit spawning state and targets, non-secret MCP server references and support state, model, thinking level, system prompt state, cwd, and agent directory. Launches that select a registry MCP server, list skills, or set `inherit-skills: false` store version 3 `registry-capabilities`, which adds the exact canonical skill files and `inheritSkills`; ordinary launches without these settings keep version 2 `mcp-capabilities`. Alternate, delegating and scoped nested Pi launches use version 4 `scoped-catalog`, which extends version 3 with local catalog identity and grant fingerprints. `subagent_message` structurally validates this exact state and preflights profile/framework extension files, every stored skill file, and every stored MCP source/digest before creating a resume pane. A missing skill file or changed registry MCP entry refuses the resume with guidance to spawn fresh.
+Each ordinary local Pi launch stores a strict snapshot beside the child session. It contains selected built-ins, ordered canonical profile extension paths, explicit spawning state and targets, non-secret MCP server references and support state, model, thinking level, system prompt state, cwd, and agent directory. Launches that select a registry MCP server, list skills, or set `inherit-skills: false` store version 3 `registry-capabilities`, which adds the exact canonical skill files and `inheritSkills`; ordinary launches without these settings keep version 2 `mcp-capabilities`. Alternate, delegating and scoped nested Pi launches use version 4 `scoped-catalog`, which extends version 3 with local catalog identity and grant fingerprints. `subagent_message` structurally validates this exact state and preflights profile/framework extension files, every stored skill file, and every stored MCP source/digest before creating a resume pane. A missing skill file or changed registry MCP entry refuses the resume with guidance to spawn fresh.
 
-A resume opens a split pane inside tmux, even for a `background: true` profile, and a detached session on the private tmux server without a tmux client. When a child started by an earlier parent process is still running in its tagged pane, `subagent_message` submits the message to that pane instead of resuming a second process; see [Parent exit and restart](../README.md#parent-exit-and-restart).
+A resume opens a split pane inside tmux, even for a `background: true` profile, and a detached session on the private tmux server without a tmux client. When a child started by an earlier parent process is still running in its tagged pane, `subagent_message` uses the matching live socket (pane input only for legacy runs) rather than starting a second writer; see [Parent exit and restart](../README.md#parent-exit-and-restart).
 
-Resume does not reread the profile or package settings. It reconstructs the protected framework controls, preserves profile extension order, and uses the current installed contents at valid stored paths. Missing, malformed, relative, non-canonical, duplicate-canonical, reserved-framework, or nesting-inconsistent state fails closed rather than falling back to broader defaults.
+Unscoped local resume does not reread the profile or package settings. Scoped replay additionally revalidates the catalog and grants. It reconstructs the protected framework controls, preserves profile extension order, and uses the current installed contents at valid stored paths. Missing, malformed, relative, non-canonical, duplicate-canonical, reserved-framework, or nesting-inconsistent state fails closed rather than falling back to broader defaults.
 
 Existing valid version 2, version 1 extension-grant, and strict legacy snapshots with `toolAllowlist` remain separate compatibility shapes. They continue through their existing command paths, and reading them does not rewrite them into a newer version.
 

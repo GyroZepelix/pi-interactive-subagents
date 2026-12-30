@@ -599,3 +599,13 @@ Use this shape for new entries:
 - Disposition: SUPERSEDE `wiki/conventions/runtime-safety.md` "verify each selected SDK tool uses the guest adapter" - Guest execution and explicitly authorized host integrations have different checks.
 - Verification: compared the launch checks and teardown behavior with the real guest proof. Checked the wiki snapshot gate and memory safety.
 - Notes: synthetic host integrations only. No observation, routing or ingest checkpoint change.
+
+## [2026-12-30] dream | Package boundary and SSH fixture peers
+
+- Trigger: Gamemaster checkpoint for final system verification, slice 04.04.
+- Inputs: `package.json`, `README.md`, `test/integration/fixtures/ssh-material.ts`, package dry run and [archived verification](../spec/archive/261227-1548-observe-and-steer-remote-or-sandboxed-subagents/verification.md).
+- Wiki pages changed: `wiki/overview.md`, `wiki/conventions/development.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
+- Disposition: SUPERSEDE `wiki/overview.md` "and unit plus live integration tests" - Tests belong to the checkout, not the distributed package.
+- Disposition: SUPERSEDE `wiki/conventions/development.md` "limits publication to runtime source" - Include the separate destination template in package checks.
+- Verification: compared the manifest, package inventory and fixture imports with the isolated checks. Checked wiki metrics and memory safety.
+- Notes: no new observation or lint note. The pending glossary distinction is already in L1.

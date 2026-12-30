@@ -4,7 +4,7 @@ Plan: `../plan.md`
 Mode: sliced
 Assurance: high - remote inference uses provider authority, guest isolation protects personal files and credentials, and autonomous deletion can lose unexported work.
 Review tier: high - scoped checks and focused review per slice; separate Standards and Spec reviews at each segment boundary, expanded to whole-plan scope at the final gate.
-Current: `04.04`
+Current: `complete`
 Expected implementation sessions: 12
 Implementation starting checkpoint: `439843f47b6671059ca971a16a015a0707558964`
 
@@ -146,8 +146,8 @@ Boundary 04.02 -> 04.03: An individual role must be confined before allowing it 
 
 Boundary 04.03 -> 04.04: Verify the complete local workflow before interpreting remote performance results.
 
-- [ ] 04.04: Evaluate Wolfram and close the whole contract (packet: `./04-04-system-verification.md`)
+- [x] 04.04: Evaluate Wolfram and close the whole contract (packet: `./04-04-system-verification.md`)
 
 ## Discoveries and blockers
 
-None recorded.
+No open implementation blocker. See [04.04](./04-04-system-verification.md) for the separate Wolfram prerequisite limitation.

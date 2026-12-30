@@ -307,7 +307,7 @@ Each task is a segment. Its packets describe the work for individual sessions.
   - Expected areas: SSH transport, cache, registry, provider and stream handling, controlled two-endpoint fixtures.
   - Acceptance: The same controls work on a configured SSH target without manual bridge installation. Correct provider selection, expiry and explicit resume are verified.
   - Verification: A6-A8 with link and process failures kept distinct.
-- [ ] T04: Deliver retained sandbox workspaces and verify the whole system
+- [x] T04: Deliver retained sandbox workspaces and verify the whole system
   - Depends on: T03. Build the private workspace lifecycle, attach guarded tools, then enable nested roles and close integrated evidence.
   - Expected areas: Workspace and VM ownership, activation, packaging, operator documentation, profile skill and integration tests.
   - Acceptance: A confined delegation tree uses a persistent private project. Browser, export, autonomous cleanup, failure isolation and end-to-end compatibility have evidence.
@@ -386,8 +386,8 @@ skipped test or past Blacksmith result is not live B7 proof.
 ## Progress
 
 - [x] Initial contract and complete twelve-slice decomposition approved.
-- [ ] Implementation complete.
-- [ ] Final verification and review evidence accepted.
+- [x] Implementation complete.
+- [x] Final verification and review evidence accepted.
 
 ## Execution handoff
 

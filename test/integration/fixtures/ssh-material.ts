@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -52,6 +52,9 @@ export function fixture(connection: string) {
     // Change a private copy only. Never edit the checked-out/installed extension.
     const dir = join(root, "runtime");
     cpSync(source, dir, { recursive: true });
+    // The local staging copy imports Pi via destination validation. Resolve
+    // the same peers as the worktree without adding them to the SSH bundle.
+    symlinkSync(join(source, "../../node_modules"), join(root, "node_modules"), "dir");
     const path = join(dir, "activity.ts");
     writeFileSync(path, readFileSync(path, "utf8") + "\n// second runtime\n");
     const { stageSshAssets } = await import(pathToFileURL(join(dir, "ssh-bootstrap.ts")).href);

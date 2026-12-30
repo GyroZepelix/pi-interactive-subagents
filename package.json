@@ -35,7 +35,8 @@
     "docs/agent-definitions.md",
     "README.md",
     "LICENSE",
-    "config.json.example"
+    "config.json.example",
+    "destinations.json.example"
   ],
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "^1.0.0",
