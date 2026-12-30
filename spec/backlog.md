@@ -11,6 +11,27 @@ Repository-wide register of open ideas that are not yet work items. Each entry i
 
 A trusted-project switch that stops global profiles from being inherited (or allowlists specific global names), so a project such as story-knowledgebase exposes only its own `.pi/agents/` profiles and never spawns global profiles that load other providers (for example pi-cursor). Today a project profile only overrides a global profile with the same name; other global profiles stay visible and spawnable. Nested children inherit the effect because they discover from the same project.
 
+### B8: Run background Pi children without tmux
+
+- Added: 2026-12-27
+- Source: 261227-1548-observe-and-steer-remote-or-sandboxed-subagents (B7, C7)
+
+Explore a process owner for background Pi children that uses the shared Unix socket for live control and durable records for recovery without requiring tmux. Keep visible terminal attachment, shutdown and reconnect semantics explicit. Socket adoption itself belongs to B7, not this follow-up.
+
+### B9: Revisit non-web sandbox networking
+
+- Added: 2026-12-27
+- Source: 261227-1548-observe-and-steer-remote-or-sandboxed-subagents (B7, Q3)
+
+Revisit only when a specific sandbox workload needs outbound protocols beyond public web APIs, downloads and WebSockets. Evaluate a narrow exception before general TCP/UDP support, retaining private-network isolation.
+
+### B10: GUI control inside the active agent sandbox
+
+- Added: 2026-12-27
+- Source: 261227-1548-observe-and-steer-remote-or-sandboxed-subagents (B7, Q18)
+
+Explore human and GUI-agent interaction with the same Linux guest the sandboxed role is using, without granting control of the host desktop. Distinguish this from B7's headless browser tests and from controlling an unrelated desktop sandbox.
+
 ### B11: Nonblocking informational messages from a child to its parent
 
 - Added: 2026-12-30
