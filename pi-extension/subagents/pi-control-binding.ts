@@ -47,7 +47,7 @@ function checkDir(dir: string, create = false): boolean {
 }
 
 // Keep below Darwin's 104-byte sun_path, including the terminating NUL.
-function runtimeRoot(xdg: string, create: boolean): string {
+export function runtimeRoot(xdg: string, create: boolean): string {
   const suffix = "dgjalic/pi-interactive-subagents";
   const useXdg = isAbsolute(xdg) && Buffer.byteLength(join(xdg, suffix)) + 42 <= 103;
   const base = useXdg ? resolve(xdg) : `/tmp/pi-sa-${process.getuid!()}`;

@@ -27,6 +27,7 @@ import {
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { storageRoots } from "../pi-extension/subagents/destinations.ts";
+import { guestPolicy } from "../pi-extension/subagents/guest.ts";
 import { authorizedCatalog } from "../pi-extension/subagents/authority.ts";
 import * as subagentsModule from "../pi-extension/subagents/index.ts";
 import { humanAccess, readTranscript } from "../pi-extension/subagents/human-control.ts";
@@ -365,6 +366,23 @@ describe("authorized portable roles", () => {
     });
     assert.equal(storageRoots({}, "/home").data, "/home/.local/share/" + suffix);
   });
+
+  it("admits only named guest operations, relative cwd and restrictive network configuration", () =>
+    fixture(async ({ params, ctx, set, sandbox }) => {
+      const target = { ...sandbox, allowedHosts: ["example.com"] };
+      set({ test: target });
+      const role = await prepare(ctx, { ...params, cwd: "src" });
+      assert.deepEqual(guestPolicy(role), { tools: ["read"], cwd: "/workspace/src" });
+      for (const name of ["codemode", "tool_search", "powershell", "subagent", "custom", "constructor"]) {
+        assert.throws(() => guestPolicy({ ...role, builtinTools: [name] }), /Unsupported/);
+      }
+      assert.throws(() => guestPolicy({ ...role, spawnable: ["helper"] }), /delegation/);
+      await assert.rejects(prepare(ctx, { ...params, cwd: "/home" }), /cwd/);
+      for (const bad of [{ allowedHosts: ["*"] }, { executable: "project" }, { image: "../local" }, { allowedInternalHosts: ["localhost"] }]) {
+        set({ test: { ...target, ...bad } });
+        await assert.rejects(prepare(ctx, params), /Invalid destinations/);
+      }
+    }));
 
   it("binds the effective portable model to explicit override, then profile, otherwise no model substitution", () =>
     fixture(async ({ ctx, params, agents }) => {
@@ -996,6 +1014,20 @@ describe("session.ts", () => {
       assert.equal(registerName(adir, "test", { ...entry, ...bad } as any), false);
     }
     assert.deepEqual(Object.keys(readNameRegistry(adir)), ["ssh-child"]);
+  });
+
+  it("keeps sandbox replay separate from local paths and SSH endpoints", () => {
+    const adir = join(dir, "art-guest");
+    const entry = {
+      harness: "sandbox" as const, host: "guest", agent: "reader", parentId: "parent", profileFrom: null,
+      workspace: "b".repeat(32), sessionId: "625f8d08-d20e-4454-b26f-cc85dfc29ab3",
+      defaultAppend: "original", cwd: null, model: "fixture/test", digest: "a".repeat(64),
+    };
+    assert.ok(registerName(adir, "reader", entry));
+    for (const bad of [{ workspace: "empty" }, { workspace: "../a" }, { sessionFile: "/host" }, { harness: "ssh" }]) {
+      assert.equal(registerName(adir, "reader", { ...entry, ...bad } as any), false);
+    }
+    assert.deepEqual(resolveNameInRegistry(adir, "reader"), entry);
   });
 
   describe("AGY registry entries", () => {

@@ -4,7 +4,7 @@ Plan: `../plan.md`
 Mode: sliced
 Assurance: high - remote inference uses provider authority, guest isolation protects personal files and credentials, and autonomous deletion can lose unexported work.
 Review tier: high - scoped checks and focused review per slice; separate Standards and Spec reviews at each segment boundary, expanded to whole-plan scope at the final gate.
-Current: `04.02`
+Current: `04.03`
 Expected implementation sessions: 12
 Implementation starting checkpoint: `439843f47b6671059ca971a16a015a0707558964`
 
@@ -138,7 +138,7 @@ Segment gate: Require local integrated proof, documented Wolfram experiment disp
 
 Boundary 04.01 -> 04.02: Prove input boundaries and destructive cleanup independently before attaching a live guest.
 
-- [ ] 04.02: Confine a single role and persist its workspace (packet: `./04-02-guest-tools.md`)
+- [x] 04.02: Confine a single role and persist its workspace (packet: `./04-02-guest-tools.md`)
 
 Boundary 04.02 -> 04.03: An individual role must be confined before allowing it to delegate.
 

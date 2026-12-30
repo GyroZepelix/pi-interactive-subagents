@@ -461,7 +461,12 @@ export interface SshNameRegistryEntry {
   digest: string;
 }
 
-export type NameRegistryEntry = PiNameRegistryEntry | AgyNameRegistryEntry | ChainNameRegistryEntry | SshNameRegistryEntry;
+export interface GuestNameRegistryEntry extends Omit<SshNameRegistryEntry, "harness" | "endpoint"> {
+  harness: "sandbox";
+  workspace: string;
+}
+
+export type NameRegistryEntry = PiNameRegistryEntry | AgyNameRegistryEntry | ChainNameRegistryEntry | SshNameRegistryEntry | GuestNameRegistryEntry;
 export type NameRegistry = Record<string, NameRegistryEntry>;
 
 const PI_NAME_REGISTRY_ENTRY_FIELDS = new Set(["sessionFile", "sessionId"]);
@@ -475,10 +480,12 @@ function isNameRegistryEntry(value: unknown): value is NameRegistryEntry {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const entry = value as Record<string, unknown>;
   const keys = Object.keys(entry);
-  if (entry.harness === "ssh") {
+  if (entry.harness === "ssh" || entry.harness === "sandbox") {
     const text = (value: unknown) => typeof value === "string" && isPersistedRuntimeName(value);
     return keys.length === 11 && text(entry.parentId) && isQuestionId(entry.sessionId) &&
-      isQuestionId(entry.endpoint) && isAlias(entry.host) && text(entry.agent) &&
+      (entry.harness === "ssh" ? isQuestionId(entry.endpoint) :
+        typeof entry.workspace === "string" && /^[a-f0-9]{32}$/.test(entry.workspace)) &&
+      isAlias(entry.host) && text(entry.agent) &&
       (entry.profileFrom === null || isProjectPath(entry.profileFrom)) &&
       (entry.model === null || text(entry.model)) && (entry.cwd === null || text(entry.cwd)) &&
       isNullableString(entry.defaultAppend) && typeof entry.digest === "string" && /^[a-f0-9]{64}$/.test(entry.digest);

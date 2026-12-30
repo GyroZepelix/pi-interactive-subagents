@@ -577,3 +577,13 @@ Use this shape for new entries:
 - Disposition: SUPERSEDE `wiki/overview.md` "Durable state stays in Pi session and artifact directories" - Private projects and exports use separate XDG data storage.
 - Verification: traced registration, store ownership, lease rejection and package prerequisites against working-tree source and isolated tests.
 - Notes: no live guest enforcement claim, observation, routing or ingest checkpoint change.
+
+## [2026-12-30] dream | Single-role guest isolation and live workspace access
+
+- Trigger: Gamemaster checkpoint for sandbox tools, slice 04.02.
+- Inputs: `pi-extension/subagents/{index,workspace,guest}.ts`, `guest-pi.mjs`, `guest-owner.mjs`, `guest-files.cjs`, `workspace.py`, the Gondolin role fixture and completed packet evidence.
+- Wiki pages changed: `wiki/map.md`, `wiki/conventions/runtime-safety.md`, `wiki/architecture/data-ownership.md`, `wiki/conventions/development.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
+- Disposition: SUPERSEDE `wiki/map.md` "both reject `workspace`" - Sandbox spawn now accepts workspace selection, while listing still rejects it.
+- Disposition: MERGE `wiki/architecture/data-ownership.md` "Keep the workspace tree lease until confirmed shutdown" - Distinguish the live parent window from release after verified guest stop.
+- Verification: traced working-tree tools, lease windows and shutdown checks against the real guest proof. Checked wiki metrics and memory safety.
+- Notes: synthetic inference only; sandbox terminology queued for review. No observation or ingest checkpoint change.

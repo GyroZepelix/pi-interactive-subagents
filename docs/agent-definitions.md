@@ -44,7 +44,7 @@ fresh spawn. An active-only trust decision cannot authorize a different cwd.
 
 **SSH execution is opt-in.** Only `subagent` with a configured SSH `host`
 can start a remote child. Listing stays local. Unsupported hosts and
-`workspace` requests fail without a local launch. Preflight reads only the user-owned,
+`workspace` requests without a sandbox host fail without a local launch. Preflight reads only the user-owned,
 non-group/world-writable
 `$XDG_CONFIG_HOME/dgjalic/pi-interactive-subagents/destinations.json`
 (default `~/.config/dgjalic/pi-interactive-subagents/destinations.json`;
@@ -72,6 +72,54 @@ required sibling support directories per skill in `support`; prose is not
 a grant. Missing declared dependencies, internal links, hidden files,
 credential filenames and nested skills are refused. Only approve dedicated
 skill trees containing no sensitive material. A skill grants no tools.
+
+### Local Gondolin sandbox
+
+The `guest` alias above selects a **local** Apple Silicon Linux guest. A
+persistent main session can launch a single flat Pi role without nesting.
+The positive list is `read`, `write`, `edit`, `grep`, `find`, `ls`, `bash`
+(as granted) and protected `ask_question`. No ambient extensions, MCP,
+indirect tools, chains or PowerShell. Pi, model access and control remain on
+the host. The child uses the host Pi SDK and provider configuration, not
+project settings or extension-provided models. Use a configured, unambiguous
+model. Guest commands cannot rely on a host shell, host tools or credentials.
+
+The operator must separately provide these **trusted** sandbox prerequisites.
+There is no installer or fallback. Verified with Node 26, Pi 1.1.0, Darwin
+arm64 and the workspace prerequisites in the README. Under the same config
+root as `destinations.json`, provide `gondolin/development/` (`development`
+is the `image` alias, not a path). Use a canonical, owner-only directory
+(mode 0700) outside projects and workspace storage with safe ancestors:
+
+- `node_modules/`: a dedicated official npm install of
+  `@earendil-works/gondolin@0.15.0` with native and krun Darwin arm64
+  packages at 0.15.0, `cbor2@2.4.2` and `@cto.af/wtf8@1.0.1`. The adapter
+  verifies the exact tested package contents before loading any SDK code.
+- `image/`: the official Alpine base 0.5.0 aarch64 image, build
+  `54dcf475-f250-58af-9aec-79b62dab0ad1`, with original manifest and assets.
+- `dev.ext4`: a clean development disk from that base, with Bash, Node,
+  ripgrep, Chromium, fonts and `/opt/playwright-core`. Pin the verified disk
+  SHA-256 (hex digest alone) in `dev.sha256`. Protect the whole directory
+  like executable code. See `test/integration/gondolin/README.md` in the
+  source checkout for the isolated build and proof. Never use a disk that
+  has already run untrusted work. Each VM boots a disposable copy.
+
+Only `/workspace` persists. `/skills/<name>/SKILL.md` and approved support
+files are read-only. Keep links in guest-local paths, not in the private
+store, which supports regular files and directories. Supply inputs through
+`subagent_workspace` while stopped or between tools; retry conflicts after
+checking current versions. Live parent access drains and pauses guest VFS
+operations. The guest holds exclusive leases through verified shutdown,
+including any background writers. Ambiguous shutdown can leave a workspace
+locked. Do not remove it or retry automatically. Closing the parent revokes
+guest access, even if a Pi pane survives. Explicit continuation reuses the
+private files, not a fresh snapshot.
+
+The guest uses synthetic DNS and mediated public HTTP(S), including web
+upgrades. Optional `allowedHosts` on a sandbox destination restricts the
+hostnames (e.g. `["example.com"]`). No private address exception, general
+TCP forwarding or host loopback access. Guest loopback is separate. This
+is not data loss prevention: treat all guest-readable inputs as disclosable.
 
 ### SSH bootstrap and control
 

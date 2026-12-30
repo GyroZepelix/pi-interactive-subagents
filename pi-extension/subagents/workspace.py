@@ -476,7 +476,7 @@ def manage(store, records, project, caller, request):
             require(state['tree'] is None, 'Active workspace')
             state['tree'] = token()
             save(record, state)
-            return {'tree': state['tree']}
+            return {'tree': state['tree'], 'identity': identity(work)}
         if action in ('begin', 'end', 'stop'):
             require(state['tree'] and state['tree'] == request['tree'], 'Wrong tree lease')
             if action == 'begin':
@@ -505,7 +505,10 @@ def manage(store, records, project, caller, request):
             os.rmdir(wid, dir_fd=records)
             return {'removed': wid}
 
-        require(not state['writers'], 'Conflict: guest mutation in progress')
+        # Only the owning adapter can open a window after draining and
+        # suspending the guest VFS. Keep the durable writer pinned throughout.
+        require(not state['writers'] or (state['tree'] == caller.get('pausedTree') and
+                state['writers'] == [caller.get('pausedWriter')]), 'Conflict: guest mutation in progress')
         if action in ('inspect', 'stop', 'export'):
             require(digest(manifest(baseline)) == state['baseline'], 'Baseline changed')
             if action == 'export':

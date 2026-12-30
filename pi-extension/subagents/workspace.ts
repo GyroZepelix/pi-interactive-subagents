@@ -89,6 +89,8 @@ function invoke(caller: Caller, request: object, approval?: object) {
 export function workspaceController(active: Context, current = () => true) {
   const nonce = randomUUID();
   let pinned: Caller | undefined;
+  type Window = (operation: () => unknown) => Promise<unknown>;
+  const live = new Map<string, { pausedTree: string; pausedWriter: string; window: Window }>();
   function authorize(ctx: Context) {
     if (!current() || ctx.sessionManager !== active.sessionManager || ctx.cwd !== active.cwd) throw new Error("Inactive parent");
     const caller = scope(ctx, nonce);
@@ -106,6 +108,10 @@ export function workspaceController(active: Context, current = () => true) {
         throw new Error("Invalid workspace operation or fields");
       }
       const caller = authorize(ctx);
+      const guest = request.id && live.get(request.id);
+      if (guest && !["remove", "adopt"].includes(request.action)) {
+        return guest.window(() => invoke({ ...authorize(ctx), ...guest }, request));
+      }
       const reply = invoke(caller, request);
       if (!reply.confirm) return reply;
       if (request.action !== "adopt" || !ctx.hasUI || ctx.mode !== "tui" ||
@@ -121,13 +127,17 @@ export function workspaceController(active: Context, current = () => true) {
     // and call stopped only after confirmed shutdown. Uncertainty retains it.
     start(ctx: Context, id: string) {
       const caller = authorize(ctx);
-      const { tree } = invoke(caller, { action: "start", id });
+      const { tree, identity } = invoke(caller, { action: "start", id });
       const lease = (action: string, writer?: string) => invoke(authorize(ctx), { action, id, tree, writer });
       return {
-        directory: join(caller.data, "workspaces", id, "workspace"),
-        beginWrite() {
+        directory: join(caller.data, "workspaces", id, "workspace"), identity,
+        beginWrite(window?: Window) {
           const { writer } = lease("begin");
-          return () => lease("end", writer);
+          if (window) live.set(id, { pausedTree: tree, pausedWriter: writer, window });
+          return () => {
+            if (live.get(id)?.pausedWriter === writer) live.delete(id);
+            return lease("end", writer);
+          };
         },
         stopped(result: string) { return { result, ...lease("stop") }; },
       };
@@ -142,12 +152,16 @@ export function registerWorkspace(pi: ExtensionAPI) {
     const next = workspaceController(ctx, () => controller === next);
     controller = next;
   });
-  pi.on("session_shutdown", () => { controller = undefined; });
+  const guests = new Set<() => Promise<unknown>>();
+  pi.on("session_shutdown", async () => {
+    await Promise.allSettled([...guests].map(stop => stop()));
+    controller = undefined;
+  });
   pi.registerTool({
     name: "subagent_workspace", label: "Private workspace", parameters: params,
     description: "Manage private copies by ID, never the checkout. Create defaults to a trusted Git snapshot or empty scratch. " +
       "List before adopting. Read before write/move/unlink; use version 'new' for creation. Export a patch and/or selected files only on request. " +
-      "Remove permanently deletes an inactive workspace including unexported work. Guest launch is unavailable.",
+      "Remove permanently deletes an inactive workspace including unexported work.",
     async execute(_id, args, _signal, _update, ctx) {
       try {
         if (!controller) throw new Error("No active main session");
@@ -159,4 +173,5 @@ export function registerWorkspace(pi: ExtensionAPI) {
       }
     },
   });
+  return { guests, current: () => controller };
 }

@@ -116,6 +116,30 @@ test("dirty snapshot, trusted Git-ignore extras, parent CAS, post-stop reuse and
   assert.equal(readFileSync(sentinel, "utf8"), "outside");
 });
 
+test("a live parent window keeps both leases pinned and excludes an additional writer", async t => {
+  const { call, start, record, session } = fixture(t);
+  const { id, generation } = await call("create");
+  const tree = start(id);
+  let windows = 0;
+  const finish = tree.beginWrite(async operation => {
+    const { state } = JSON.parse(readFileSync(join(record(id), "state.json"), "utf8"));
+    assert.ok(state.tree && state.writers.length);
+    windows++;
+    return operation();
+  });
+  await call("write", id, { path: "input", version: "new", content: "live" });
+  assert.equal((await call("read", id, { path: "input" })).content, "live");
+  await assert.rejects(call("remove", id), /Active/);
+  await assert.rejects(session("other").call("adopt", id, { generation }), /Active/);
+  assert.equal(windows, 2);
+  const extra = tree.beginWrite();
+  await assert.rejects(call("inspect", id), /Conflict/);
+  extra();
+  assert.throws(() => tree.stopped("early"), /writers/);
+  finish();
+  assert.deepEqual(tree.stopped("ok").changes, { input: "added" });
+});
+
 test("non-Git scratch, file operations, session-only untrusted scratch and rechecked project authority", async t => {
   const { put, git, session, call, ctx, cwd, record, data } = fixture(t);
   const { id, mode, generation } = await call("create");

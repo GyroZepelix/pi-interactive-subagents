@@ -24,7 +24,7 @@ const vm = await VM.create({
 });
 try {
   const result = await vm.exec(`set -eu
-    apk add --no-cache chromium font-dejavu
+    apk add --no-cache chromium font-dejavu ripgrep
     curl -fsS --max-time 60 '${playwright}' -o /tmp/core.tgz
     node -e 'const hash=require("node:crypto").hash("sha512",require("node:fs").readFileSync("/tmp/core.tgz"),"base64"); if(hash!=="${integrity}") throw Error("npm integrity mismatch")'
     mkdir /opt/playwright-core

@@ -2,6 +2,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { authorizedCatalog, childProjectTrusted, fingerprint, type ActiveSource, type Authority, type Caller } from "./authority.ts";
 import { portablePolicy, portableSkills } from "./portable.ts";
 import { registerWorkspace } from "./workspace.ts";
+import { guestOwner, guestPolicy, launchGuestPi } from "./guest.ts";
+import { destination } from "./destinations.ts";
 import { stageSshAssets } from "./ssh-bootstrap.ts";
 import { bindInference } from "./inference-relay.ts";
 import { SshControl, viewer, type Snapshot } from "./ssh-control.ts";
@@ -48,6 +50,7 @@ import {
   seedSubagentSessionFile,
   writeSubagentLoadout,
   type SshNameRegistryEntry,
+  type GuestNameRegistryEntry,
   type SessionStats,
   type SubagentLoadout,
 } from "./session.ts";
@@ -162,8 +165,8 @@ function getModuleAbortSignal(): AbortSignal {
 // fields must never turn a destination request into an ordinary local call.
 const routingParams = {
   profileFrom: Type.Optional(Type.String({ description: "Canonical absolute trusted project root for profile discovery, independent of cwd." })),
-  host: Type.Optional(Type.String({ description: "Configured SSH alias for Pi launch. No local fallback." })),
-  workspace: Type.Optional(Type.String({ description: "Reserved. Workspace execution is not available." })),
+  host: Type.Optional(Type.String({ description: "Configured SSH or sandbox alias for Pi launch. No local fallback." })),
+  workspace: Type.Optional(Type.String({ description: "Sandbox only: snapshot, empty or a controlled workspace ID. Defaults to snapshot in trusted Git projects, otherwise empty." })),
 };
 const SubagentParams = Type.Object({
   ...routingParams,
@@ -1613,6 +1616,122 @@ async function runSsh(pi: ExtensionAPI, ctx: ExtensionContext, params: PortableR
     reservedNames.delete(name);
     slot.release();
     if (!committed) { abortController.abort(); assets?.stop(); }
+  }
+}
+
+async function runGuest(
+  pi: ExtensionAPI, ctx: ExtensionContext, workspaces: ReturnType<typeof registerWorkspace>,
+  params: PortableRequest, selection?: string, saved?: GuestNameRegistryEntry,
+) {
+  const failure = (reason: string) => denied(new Error(reason + "; no local fallback"));
+  const controller = workspaces?.current();
+  const manager = ctx.sessionManager;
+  if (!controller || !workspaces || !manager?.getSessionFile() || !params.task?.trim() ||
+      (selection !== undefined && !/^(?:empty|snapshot|[a-f0-9]{32})$/.test(selection))) {
+    return failure("Sandbox requires a main persistent session, task and valid workspace selection");
+  }
+  if (!isMuxAvailable()) return muxUnavailableResult();
+  const parentId = manager.getSessionId();
+  const artifact = getArtifactDir(manager.getSessionDir(), parentId);
+  const slot = reserveLaunchSlot();
+  if ("error" in slot) return launchCapResult(slot.error);
+  const claim = claimRuntimeName(params.name, params.agent, saved ? undefined : new Set(Object.keys(readNameRegistry(artifact))));
+  if ("error" in claim) { slot.release(); return failure(claim.error); }
+  const name = claim.name;
+  const signal = getModuleAbortSignal();
+  let owner: ReturnType<typeof guestOwner> | undefined;
+  let surface: string | undefined;
+  let workspace: string | undefined;
+  try {
+    const request = { ...params, name };
+    const content = new Map<string, Buffer>();
+    const { launch, target } = await portableMaterial(ctx, request, currentCaller(), saved?.defaultAppend, content);
+    if (target.type !== "sandbox") throw new Error("Sandbox destination changed");
+    const policy = guestPolicy(launch);
+    const selected = launch.model ?? (ctx.model && `${ctx.model.provider}/${ctx.model.id}`);
+    const matches = ctx.modelRegistry.getAll().filter(m => selected === m.id || selected === `${m.provider}/${m.id}`);
+    const model = matches[0];
+    if (matches.length !== 1 || model.api === "pi-virtual" || ctx.modelRegistry.getError() || !ctx.modelRegistry.hasConfiguredAuth(model)) {
+      throw new Error("Missing, ambiguous or unusable sandbox model");
+    }
+    const sessionId = saved?.sessionId ?? randomUUID();
+    const dir = join(artifact, "guest", sessionId);
+    const sessionFile = join(dir, "session.jsonl");
+    if (saved && (saved.parentId !== parentId || getSessionId(sessionFile) !== sessionId || lookupPiBinding(sessionFile) ||
+        !isDeepStrictEqual(resolveNameInRegistry(artifact, name), saved))) throw new Error("Sandbox session changed or still active");
+    signal.throwIfAborted();
+    owner = guestOwner();
+    const guest = owner;
+    workspaces.guests.add(guest.stop);
+    const image = await guest.prepare(target.image, launch.skills.files, content, [ctx.cwd, params.profileFrom ?? ctx.cwd]);
+    signal.throwIfAborted();
+    workspace = selection && selection !== "snapshot" && selection !== "empty" ? selection :
+      (await controller.manage(ctx, { action: "create", mode: selection as "empty" | "snapshot" | undefined })).id;
+    const { task, ...grant } = launch;
+    const { provider, id: modelId, api } = model;
+    const digest = fingerprint({ grant, workspace, image, parentId, sessionId, provider, modelId, api });
+    if (saved && saved.digest !== digest) throw new Error("Sandbox role, workspace or destination changed");
+    await guest.boot(() => controller.start(ctx, workspace!), policy, target.allowedHosts);
+    signal.throwIfAborted();
+    const id = randomUUID();
+    if (!saved) {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      writeFileSync(sessionFile, JSON.stringify({ type: "session", version: 3, id: sessionId,
+        timestamp: new Date().toISOString(), cwd: dir,
+        ...(launch.sessionMode === "lineage-only" && { parentSession: `pi-parent:${parentId}` }),
+      }) + "\n", { mode: 0o600, flag: "wx" });
+    }
+    const cursor = local.resumeCursor(sessionFile, sessionId, name);
+    surface = createSurfaceOfKind(selectSurfaceKind({ purpose: saved ? "resume" : "spawn", background: launch.background }), name);
+    await waitForShell();
+    await revalidatePortableLaunch(ctx, request, launch);
+    signal.throwIfAborted();
+    if (!saved && !registerName(artifact, name, {
+      harness: "sandbox", host: params.host, workspace, parentId, sessionId, digest, agent: launch.agent,
+      profileFrom: params.profileFrom ?? null, model: launch.model, cwd: launch.cwd, defaultAppend: launch.prompt.defaultAppend,
+    })) throw new Error("Could not register sandbox session");
+    const binding = launchGuestPi(sessionFile, surface, id, {
+      ...policy, socket: guest.socket, skills: launch.skills.names, task: saved ? params.task : task,
+      provider, model: modelId, api, thinking: launch.thinking, name, agent: launch.agent, sessionId,
+      autoExit: saved ? true : !!launch.autoExit, prompt: launch.prompt,
+    });
+    const startTime = Date.now();
+    const running: RunningSubagent = {
+      id, name, task: params.task, agent: launch.agent, surface, startTime, sessionFile, ...binding,
+      human: humanAccess(manager, parentId, binding.control), interactive: !saved && launch.interactive,
+      statusState: createStatusState({ source: "pi", startTimeMs: startTime }),
+    };
+    runningSubagents.set(id, running);
+    startWidgetRefresh();
+    startStatusRefresh(pi);
+    void watchSubagent(running, signal).then(async result => {
+      const stopped = await guest.stop();
+      if (signal.aborted) return;
+      if (!stopped) throw new Error("Missing guest lease");
+      const summary = local.readResumeMessage(sessionFile, cursor.entryCount);
+      const failed = result.exitCode !== 0 || !!result.providerError || !summary;
+      const details = { name, agent: launch.agent, workspace, changes: stopped.changes, exitCode: failed ? 1 : 0 };
+      deliverSubagentMessage(pi, { customType: "subagent_result", display: true, details,
+        content: `${failed ? "Sandbox role failed or interrupted" : summary}\nWorkspace ${workspace}: ${JSON.stringify(stopped.changes)}`,
+      }, { triggerTurn: true, deliverAs: "steer" });
+    }).catch(() => {
+      if (!signal.aborted) deliverSubagentMessage(pi, { customType: "subagent_result", display: true,
+        details: { name, workspace, exitCode: 1 }, content: `Workspace ${workspace}: guest shutdown or summary unconfirmed. Inspect before reuse.`,
+      }, { triggerTurn: true, deliverAs: "steer" });
+    }).finally(() => workspaces.guests.delete(guest.stop));
+    return { content: [{ type: "text" as const, text: `Sandbox role ${name} started in workspace ${workspace} with ${provider}/${modelId}. ${launch.diagnostics.join(" ")}` }],
+      details: { status: "started", id, name, workspace, host: params.host, agent: launch.agent } };
+  } catch (error) {
+    if (surface) try { closeSurface(surface); } catch { /* No authority from viewer state. */ }
+    let message = (error as Error).message;
+    if (owner) {
+      try { await owner.stop(); } catch { message += "; guest shutdown unconfirmed"; }
+      workspaces.guests.delete(owner.stop);
+    }
+    return failure(message + (workspace ? ` (workspace ${workspace})` : ""));
+  } finally {
+    reservedNames.delete(name);
+    slot.release();
   }
 }
 
@@ -3476,7 +3595,7 @@ async function startPreparedModelChain(params: {
 }
 
 export default function subagentsExtension(pi: ExtensionAPI) {
-  registerWorkspace(pi);
+  const workspaces = registerWorkspace(pi);
   latestPi = pi;
   // Capture the UI context for widget updates
   pi.on("session_start", (_event, ctx) => {
@@ -3564,8 +3683,14 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           };
         }
 
-        if ("host" in params && !("workspace" in params)) {
-          return runSsh(pi, ctx, params as PortableRequest);
+        if ("host" in params) {
+          try {
+            if (destination(params.host).type === "sandbox") {
+              const { workspace, ...request } = params;
+              return runGuest(pi, ctx, workspaces, request as PortableRequest, workspace);
+            }
+          } catch { return denied(new Error("Missing or invalid destination; no local fallback")); }
+          if (!("workspace" in params)) return runSsh(pi, ctx, params as PortableRequest);
         }
 
         // Resolve once from the active context. The same canonical definition is
@@ -4181,6 +4306,12 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           return { content: [{ type: "text" as const, text: err }], details: { error: err } };
         }
 
+        if ("harness" in entry && entry.harness === "sandbox") {
+          return runGuest(pi, ctx, workspaces, {
+            name, task: message, agent: entry.agent, host: entry.host, model: entry.model ?? undefined,
+            profileFrom: entry.profileFrom ?? undefined, cwd: entry.cwd ?? undefined,
+          }, entry.workspace, entry);
+        }
         if ("harness" in entry && entry.harness === "ssh") {
           return runSsh(pi, ctx, {
             name, task: message, agent: entry.agent, host: entry.host, model: entry.model ?? undefined,

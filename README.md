@@ -318,7 +318,15 @@ subagent({ agent: "implementer", name: "dark-mode", task: "Implement the toggle"
 | `cwd` | No | Non-empty working-directory override, trimmed and resolved from the active context when relative |
 | `profileFrom` | No | Canonical trusted project root for flat Pi profiles, also accepted by `subagents_list` |
 
-See [alternate catalogs](docs/agent-definitions.md#alternate-catalogs-and-destination-preflight) for source prompt selection and nested grants. For a flat Pi role, `host` selects a [configured SSH destination](docs/agent-definitions.md#ssh-bootstrap-and-control) with target-first inference. Only absent credentials allow the same model to use the parent account. `workspace` and sandbox execution remain unavailable. There is no local fallback.
+See [alternate catalogs](docs/agent-definitions.md#alternate-catalogs-and-destination-preflight) for source prompt selection and nested grants. For a flat Pi role, `host` selects a [configured SSH destination](docs/agent-definitions.md#ssh-bootstrap-and-control) with target-first inference. Only absent credentials allow the same model to use the parent account. A [configured Gondolin destination](docs/agent-definitions.md#local-gondolin-sandbox) instead keeps Pi and inference on this host and runs the role's file, search and shell tools in a local guest. There is no local fallback.
+
+```typescript
+subagent({ agent: "worker", task: "Build a sample", host: "guest", workspace: "empty" });
+// Reuse a controlled private copy without importing a conversation:
+subagent({ agent: "reader", task: "Inspect the result", host: "guest", workspace: id });
+```
+
+Sandbox launch is main-session only. Omit `workspace` for the same default as `subagent_workspace` create, or specify `snapshot`, `empty` or an existing controlled ID. A relative `cwd` is under `/workspace`. Completion reports the result, change summary and ID; use workspace operations to retrieve files. Public web access can disclose guest-readable data. No automatic installation, export or deletion.
 
 Spawn errors identify invalid profile files and explain where to create global or project profiles when none are available.
 
@@ -336,7 +344,7 @@ Names are unique within one parent session and remain registered after a child f
 - A finished Pi child resumes asynchronously and later reports another result.
 - A child left running by an earlier parent process is identified through its tagged pane instead of being resumed. Socket runs still require the matching live socket; only verified legacy launches use pane input. See [Parent exit and restart](#parent-exit-and-restart).
 - A successfully completed AGY child resumes asynchronously by its exact persisted conversation ID and immutable launch-time capability snapshot, including the exact additional workspace list. Existing version 1 snapshots replay their original boundary without acquiring the current parent cwd. Missing, malformed, mismatched, unavailable, or concurrently claimed state fails before pane creation.
-- Pi resume replays a strictly validated launch-time capability snapshot. It does not reread the profile or package settings.
+- Ordinary local Pi resume replays a strictly validated launch-time capability snapshot. It does not reread the profile or package settings. Sandbox continuation rechecks the role, model, destination, skills and workspace ownership before opening a fresh guest.
 - New version 2 snapshots retain selected built-ins, ordered canonical profile extension paths, MCP support state, and non-secret server references. Resume uses current extension contents and revalidates each exact MCP source/digest before pane creation; missing, disabled, malformed, changed, source-mismatched, non-canonical, duplicated, or reserved state is refused with fresh-spawn guidance.
 - Existing valid strict `toolAllowlist` snapshots remain resumable through their legacy `--tools` path and are not rewritten automatically.
 - A finished `cli: claude` child cannot be resumed through `subagent_message`.

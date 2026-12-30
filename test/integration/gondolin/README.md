@@ -52,3 +52,32 @@ not connect to a real LAN service. Response byte totals use Content-Length
 when available, not complete network accounting. After VM closure exit the
 shell, leave the temporary directory and remove only this run's verified
 disposable directory, including its SDK, caches, disks and synthetic data.
+
+## Single-role A10 (separate manual proof)
+
+Get the same approvals. From an isolated clean shell as above with
+`LC_ALL=en_US.UTF-8`, `SHELL=/bin/bash`, `PI_OFFLINE=1` for the proof,
+no `TMUX` or inherited agent variables, repeat setup **through `node
+prepare.mjs` only**. This includes ripgrep. Do not reuse a VM disk from
+`proof.mjs`. The approved setup resolved `cbor2@2.4.2` and
+`@cto.af/wtf8@1.0.1`; other installed code fails verification. Set `ROOT`
+to the worktree root and run the following from the disposable directory:
+
+```sh
+set -eu
+D=$(pwd -P)
+export HOME="$D/home" XDG_CONFIG_HOME="$D/config" TMPDIR="$D/tmp"
+bundle="$XDG_CONFIG_HOME/dgjalic/pi-interactive-subagents/gondolin/development"
+mkdir -p -m 700 "$bundle"
+shasum -a 256 dev.ext4 | cut -d ' ' -f1 > "$bundle/dev.sha256"
+mv image dev.ext4 node_modules "$bundle/"
+cd "$ROOT"
+APPROVED_A10=synthetic PI_OFFLINE=1 node test/integration/gondolin/role.ts
+```
+
+Use a new `/tmp/b7-a10-XXXXXX` root for this proof. The fixture creates a
+synthetic project, registered parent tools, real detached Pi SDK TUI,
+synthetic loopback provider, host traps and short socket directory. It
+exercises denied launches, all seven operations, skill isolation, live and
+stopped parent access, explicit continuation, a fresh guest and removal.
+Verify closure and clean up only the owned temporary directory as above.

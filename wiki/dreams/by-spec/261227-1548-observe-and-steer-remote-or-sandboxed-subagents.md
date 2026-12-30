@@ -981,3 +981,69 @@ Outcome: retained learning
 - **Session evidence or selection reason:** The isolated suite exercised the real helper and simulated guest writes.
 - **Expected future benefit:** Test destructive paths separately without overstating coverage.
 - **Why this tier:** Suite prerequisites belong with verification tiers.
+
+## Gamemaster checkpoint: 261227-1548-observe-and-steer-remote-or-sandboxed-subagents/04.02
+
+Date: 2026-12-30
+Dream log: [2026-12-30-2051-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md](../2026-12-30-2051-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md)
+Outcome: retained learning
+
+### D1. Sandbox workspace selector
+
+- **Exact written text:**
+
+```markdown
+- `subagent`: requires `agent` and `task`; accepts `name`, `model`, `cwd` and a configured SSH or sandbox `host` for flat Pi roles. Only a main-session sandbox launch accepts `workspace`: `snapshot`, `empty` or a controlled ID. Both spawn and `subagents_list` accept `profileFrom`. Listing rejects `host` and `workspace`. Unsupported destinations never fall back to local execution.
+```
+
+- **Destination and classification:** `wiki/map.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/map.md:36` "Listing rejects `host`; both reject `workspace`." - Spawn now takes sandbox workspace selection.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** Real spawn and continuation accepted a controlled ID.
+- **Expected future benefit:** Keep selectors out of listing and ordinary local launch.
+- **Why this tier:** Corrects the public interface map.
+
+### D2. Guest tool identity
+
+- **Exact written text:**
+
+```markdown
+- **Check the executor, not just the tool name.** For a sandbox destination, keep Pi, inference and protected control on the host. Disable ambient discovery and verify each selected SDK tool uses the guest adapter before starting the TUI. Only reuse host parameter schemas: path handling, search and shell execution belong in the guest, with no host fallback (`pi-extension/subagents/guest-pi.mjs`, `guest-owner.mjs`, `guest-files.cjs`).
+```
+
+- **Destination and classification:** `wiki/conventions/runtime-safety.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/runtime-safety.md:11` "The trailing activation control enables selected built-ins" - Local capability activation does not prove guest execution.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** The SDK bootstrap compares executor identity. Identical paths produced different host and guest markers for all seven operations.
+- **Expected future benefit:** Check actual execution before granting tools to a guest role.
+- **Why this tier:** Specific to sandbox tool activation.
+
+### D3. Live parent windows
+
+- **Exact written text:**
+
+```markdown
+- **Keep the workspace tree lease until confirmed shutdown.** Expose only `workspace/`, not its baseline or metadata. Pair every possible writer, including descendants, with `beginWrite()` and its release callback. For Gondolin, hold the writer across commands and live parent access: pause and drain guest VFS operations between tools, then release the writer only after clean daemon exit and confirmed absence of both daemon and VM runner. `stopped()` rejects outstanding writers; a live tree blocks adoption and removal (`pi-extension/subagents/guest.ts`, `guest-owner.mjs`, `workspace.ts`, `workspace.py`, `test/workspace.test.ts`).
+```
+
+- **Destination and classification:** `wiki/architecture/data-ownership.md` - `Topic-specific dynamic knowledge` - `MERGE`
+- **Closest existing guidance:** `wiki/architecture/data-ownership.md:13` "Keep the workspace tree lease until confirmed shutdown." - The rule lacked VFS coordination and concrete exit proof.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** The role read live parent input under lease and reopened the same files after both runtime processes exited.
+- **Expected future benefit:** Do not unlock on command completion or SDK close alone.
+- **Why this tier:** Extends the existing store ownership rule.
+
+### D4. Real role verification
+
+- **Exact written text:**
+
+```markdown
+| `APPROVED_A10=synthetic PI_OFFLINE=1 node test/integration/gondolin/role.ts` | Manual working-tree Pi TUI and synthetic provider: distinguish host and guest paths for all seven tools, test network boundaries, edit live and reopen after stop. | Obtain the same approvals as the browser proof. Follow the [separate role setup](../../test/integration/gondolin/README.md) through `prepare.mjs` only. Never reuse a disk booted by `proof.mjs`. |
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/development.md:23` "Manual Apple Silicon guest isolation, shared files, Chromium and fresh-VM reopen." - The browser proof does not run the Pi tool adapters.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** The separate fixture exercised a synthetic provider, real Pi and guest-only paths.
+- **Expected future benefit:** Choose the correct test and a clean disk for guest tool changes.
+- **Why this tier:** Specific to the manual verification tier.
