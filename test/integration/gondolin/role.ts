@@ -170,7 +170,7 @@ try {
     ["bash", { command: "test ! -e /tmp/inside && echo fresh-vm" }, /fresh-vm/]);
   const resume = () => invoke("subagent_message", { name: opened.name, message: "continue" });
   profile("subagent_agents: [another]\n");
-  assert.match((await resume()).error, /delegation/);
+  assert.match((await resume()).error, /role, workspace or destination changed/);
   profile("thinking: high\n");
   assert.match((await resume()).error, /role, workspace or destination changed/);
   profile();

@@ -99,7 +99,8 @@ function hooks(directory, identity) {
 }
 
 let vm, daemon, pid, runtime, server, attempted = false, closing = false, active = 0;
-async function execute(tool, args, cwd, signal) {
+const grants = new Map();
+async function execute(tool, args, { cwd, roots }, signal) {
   const bash = tool === 'bash';
   const cmd = bash ? ['/bin/bash', '-c', args.command] : ['/usr/bin/node', '-e', files];
   const timeout = bash ? args.timeout : 60;
@@ -116,7 +117,7 @@ async function execute(tool, args, cwd, signal) {
     done();
   } });
   const result = await vm.exec(cmd, { cwd, signal, stdout: output, stderr: output,
-    stdin: bash ? undefined : JSON.stringify({ tool, args }) });
+    stdin: bash ? undefined : JSON.stringify({ tool, args, roots }) });
   let text = Buffer.concat(chunks).toString();
   if (!result.exitCode && tool === 'read') {
     const [mimeType] = text.split('\n', 1);
@@ -131,7 +132,7 @@ async function execute(tool, args, cwd, signal) {
   return { content: [{ type: 'text', text: text || '(no output)' }], isError: result.exitCode !== 0 };
 }
 
-async function boot({ directory, identity, cwd, allowedHosts, tools, socket, skills }) {
+async function boot({ directory, identity, cwd, allowedHosts, socket, skills }) {
   const { VM, RealFSProvider, ReadonlyProvider, createHttpHooks } = runtime.sdk;
   const { httpHooks } = createHttpHooks({
     allowedHosts, blockInternalRanges: true,
@@ -159,10 +160,13 @@ async function boot({ directory, identity, cwd, allowedHosts, tools, socket, ski
       let body = '';
       req.setEncoding('utf8');
       for await (const data of req) { body += data; check(body.length <= 8 * 1024 * 1024); }
-      const { tool, args } = JSON.parse(body);
-      check(!closing && !paused && tools.includes(tool) && vm.getHostPid() === pid);
+      const { token, tool, args } = JSON.parse(body);
+      const role = grants.get(token);
+      check(!closing && role && vm.getHostPid() === pid);
+      if (tool === null) return res.end('true');
+      check(!paused && role.tools.includes(tool));
       active++;
-      try { res.end(JSON.stringify(await execute(tool, args, cwd, abort.signal))); }
+      try { res.end(JSON.stringify(await execute(tool, args, role, abort.signal))); }
       finally { active--; }
     } catch { res.writeHead(503).end(); }
   });
@@ -191,6 +195,14 @@ async function handle({ op, input }) {
   switch (op) {
     case 'prepare': runtime = await prepare(input); return runtime.digest;
     case 'boot': await boot(input); return 'ready';
+    case 'grant': {
+      check(!closing && !paused && vm.getHostPid() === pid && !grants.has(input.token));
+      const probe = await vm.exec(['/bin/bash', '-ec', 'test -d .'], { cwd: input.cwd });
+      check(probe.exitCode === 0);
+      grants.set(input.token, input);
+      return 'granted';
+    }
+    case 'revoke': grants.delete(input); return 'revoked';
     case 'pause':
       check(!paused && !active && pending >= 0);
       paused = Promise.withResolvers();

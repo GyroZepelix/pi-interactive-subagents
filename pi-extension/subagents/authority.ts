@@ -12,6 +12,8 @@ export type Caller = {
   names: ReadonlySet<string> | null;
   lineage: Authority[];
   self?: string;
+  /** Internal only: a descendant inherits confinement, never target selection. */
+  sandbox?: string;
 };
 
 export function fingerprint(value: unknown): string {
@@ -76,7 +78,7 @@ async function principals(ctx: ActiveSource, caller: Caller) {
     else if (catalog.trusted && !childProjectTrusted(catalog.cwd, catalog.agentDir, ctx.cwd, ctx.isProjectTrusted())) {
       throw new Error("Delegating project is no longer trusted");
     }
-    const current = (await inspect(catalog, new Set([agent]))).agents[0];
+    const current = (await inspect(catalog, new Set([agent]), !!caller.sandbox)).agents[0];
     if (!current || pin(catalog, current, ctx).digest !== digest) throw new Error("Delegating role or grants changed");
     roles.push(current);
   }
@@ -91,14 +93,17 @@ export async function authorizedCatalog(ctx: ActiveSource, caller: Caller, profi
   const parents = await principals(ctx, caller);
   const inherited = caller.lineage.at(-1);
   const agentDir = inherited?.agentDir ?? resolve(getAgentDir());
-  if (caller.names !== null && (host !== undefined || profileFrom !== undefined)) {
+  if (caller.sandbox && (!parents.length || host !== caller.sandbox)) throw new Error("Cannot change guest");
+  const selectingHost = host !== undefined && !caller.sandbox;
+  if (caller.names !== null && (selectingHost || profileFrom !== undefined)) {
     if (!caller.names.size || !parents.length || parents.some(role =>
-      (host !== undefined && !role.subagentHosts?.includes(host)) ||
+      (selectingHost && !role.subagentHosts?.includes(host)) ||
       (profileFrom !== undefined && !role.subagentProfileSources?.includes(profileFrom)))) {
       throw new Error("Source or destination not granted");
     }
   }
   const target = host === undefined ? undefined : destination(host);
+  if (caller.sandbox && target?.type !== "sandbox") throw new Error("Sandbox destination changed");
   if (profileFrom !== undefined) checkProject(profileFrom, agentDir, ctx);
   const catalog: Catalog = {
     agentDir,
@@ -111,7 +116,7 @@ export async function authorizedCatalog(ctx: ActiveSource, caller: Caller, profi
   result.agents = result.agents.filter(role => {
     if (role.name === caller.self) return false;
     try {
-      if (catalog.alternate && (role.modelChain || (role.cli ?? "pi") !== "pi")) {
+      if (catalog.alternate && ((role.modelChain && target?.type !== "sandbox") || (role.cli ?? "pi") !== "pi")) {
         throw new Error("Alternate catalogs require a flat Pi role");
       }
       if (caller.names && !parents.length && (role.subagentHosts || role.subagentProfileSources)) {

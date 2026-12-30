@@ -27,7 +27,7 @@ import {
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { storageRoots } from "../pi-extension/subagents/destinations.ts";
-import { guestPolicy } from "../pi-extension/subagents/guest.ts";
+import { guestPolicy, guestSkillRoots } from "../pi-extension/subagents/guest.ts";
 import { authorizedCatalog } from "../pi-extension/subagents/authority.ts";
 import * as subagentsModule from "../pi-extension/subagents/index.ts";
 import { humanAccess, readTranscript } from "../pi-extension/subagents/human-control.ts";
@@ -376,10 +376,61 @@ describe("authorized portable roles", () => {
       for (const name of ["codemode", "tool_search", "powershell", "subagent", "custom", "constructor"]) {
         assert.throws(() => guestPolicy({ ...role, builtinTools: [name] }), /Unsupported/);
       }
-      assert.throws(() => guestPolicy({ ...role, spawnable: ["helper"] }), /delegation/);
+      assert.deepEqual(guestPolicy({ ...role, spawnable: ["helper"] }), guestPolicy(role));
       await assert.rejects(prepare(ctx, { ...params, cwd: "/home" }), /cwd/);
       for (const bad of [{ allowedHosts: ["*"] }, { executable: "project" }, { image: "../local" }, { allowedInternalHosts: ["localhost"] }]) {
         set({ test: { ...target, ...bad } });
+        await assert.rejects(prepare(ctx, params), /Invalid destinations/);
+      }
+    }));
+
+  it("selects just the compatible sandbox Pi target and rechecks origin and ancestor grants", () =>
+    fixture(async ({ ctx, params, agents, sandbox, set }) => {
+      set({ test: sandbox, elsewhere: sandbox });
+      const parent = (names: string) => writeAgentFile(agents, "parent", "subagent_agents: [" + names + "]");
+      parent("scan.v2");
+      const lineage = (await authorizedCatalog(ctx, top, params.profileFrom, params.host)).lineage("parent");
+      const caller = { lineage, names: new Set(["scan.v2"]), self: "parent", sandbox: params.host };
+      const child = { ...params, profileFrom: undefined };
+      const chain = (targets: string) => writeAgentFile(agents, "scan.v2",
+        "builtin-tools: [read]\nmodel-chain:\n  - { cli: agy, model: never }\n" + targets, "review");
+      const sole = "  - { cli: pi, model: fixture/review, thinking: low, system-prompt: replace }\n";
+      chain(sole);
+      const selected = await prepare(ctx, child, caller);
+      assert.equal(selected.model, "fixture/review");
+      assert.equal(selected.thinking, "low");
+      assert.equal(selected.prompt.mode, "replace");
+      assert.equal(selected.prompt.role, "review");
+      assert.deepEqual(selected.builtinTools, ["read"]);
+      await assert.rejects(prepare(ctx, { ...child, agent: "parent" }, caller), /Unauthorized/);
+      await assert.rejects(prepare(ctx, { ...child, host: "elsewhere" }, caller), /change guest/);
+      await assert.rejects(prepare(ctx, params, caller), /not granted/);
+      await assert.rejects(prepare(ctx, { ...child, model: "fixture/override" }, caller), /override/);
+      chain(sole + sole);
+      await assert.rejects(prepare(ctx, child, caller), /exactly one/);
+      chain("  - { cli: agy, model: other }");
+      await assert.rejects(prepare(ctx, child, caller), /exactly one/);
+      chain(sole);
+      parent("other");
+      await assert.rejects(replay(ctx, child, selected, caller), /changed/);
+    }));
+
+  it("bounds nested skills and indirect support by the verified tree and operator policy", () =>
+    fixture(async ({ ctx, params, agents, sandbox, set }) => {
+      const file = (path: string) => ({ path, sha256: "a".repeat(64), executable: false });
+      const ceiling = [file("role/SKILL.md"), file("role/sibling"), file("shared/run")];
+      assert.deepEqual(guestSkillRoots(ceiling, [ceiling[2]], ["read"]), ["/workspace", "/skills/shared"]);
+      assert.throws(() => guestSkillRoots(ceiling, [ceiling[2]], ["bash"]), /skill/);
+      assert.throws(() => guestSkillRoots(ceiling, [ceiling[0]], ["read"]), /skill/);
+      assert.throws(() => guestSkillRoots(ceiling, [{ ...ceiling[2], executable: true }], ["read"]), /skill/);
+      assert.throws(() => guestSkillRoots(ceiling, [file("other/a")], ["read"]), /skill/);
+      writeAgentFile(agents, "scan.v2", "builtin-tools: [codemode, read]");
+      set({ test: sandbox });
+      await assert.rejects(prepare(ctx, params), /codemode approval/);
+      set({ test: { ...sandbox, integrations: { support: ["codemode"] } } });
+      assert.deepEqual((await prepare(ctx, params)).builtinTools, ["read"]);
+      for (const bad of [{ support: ["other"] }, { extensions: [{ path: "relative" }] }, { mcp: ["*"] }]) {
+        set({ test: { ...sandbox, integrations: bad } });
         await assert.rejects(prepare(ctx, params), /Invalid destinations/);
       }
     }));

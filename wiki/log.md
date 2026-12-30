@@ -587,3 +587,15 @@ Use this shape for new entries:
 - Disposition: MERGE `wiki/architecture/data-ownership.md` "Keep the workspace tree lease until confirmed shutdown" - Distinguish the live parent window from release after verified guest stop.
 - Verification: traced working-tree tools, lease windows and shutdown checks against the real guest proof. Checked wiki metrics and memory safety.
 - Notes: synthetic inference only; sandbox terminology queued for review. No observation or ingest checkpoint change.
+
+## [2026-12-30] dream | Nested guest authority and teardown
+
+- Trigger: Gamemaster checkpoint for sandbox delegation, slice 04.03.
+- Inputs: `pi-extension/subagents/{authority,guest,guest-tree,index}.ts`, guest adapters and trust checks, `test/test.ts`, `test/integration/gondolin/tree.ts` and the completed packet.
+- Wiki pages changed: `wiki/map.md`, `wiki/conventions/agent-profiles.md`, `wiki/architecture/invariants.md`, `wiki/conventions/runtime-safety.md`, `wiki/conventions/development.md`, `wiki/log.md`. Episode catalog: `wiki/dreams/episodes.jsonl`.
+- Disposition: SUPERSEDE `wiki/map.md` "a configured SSH or sandbox `host` for flat Pi roles" - Sandbox routing now also accepts a constrained chain.
+- Disposition: SUPERSEDE `wiki/conventions/agent-profiles.md` "currently selects only flat Pi roles" - Trusted alternate catalogs now have a sandbox-only exception.
+- Disposition: SUPERSEDE `wiki/architecture/invariants.md` "is constrained through `PI_SUBAGENT_ALLOWED`" - Sandbox children do not use the ordinary local spawning extension.
+- Disposition: SUPERSEDE `wiki/conventions/runtime-safety.md` "verify each selected SDK tool uses the guest adapter" - Guest execution and explicitly authorized host integrations have different checks.
+- Verification: compared the launch checks and teardown behavior with the real guest proof. Checked the wiki snapshot gate and memory safety.
+- Notes: synthetic host integrations only. No observation, routing or ingest checkpoint change.

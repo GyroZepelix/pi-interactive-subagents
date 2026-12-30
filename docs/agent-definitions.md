@@ -19,7 +19,8 @@ Definitions are keyed by their effective `name`, not by filename. A project defi
 `subagent({ agent: "scan.v2", profileFrom: "/absolute/project", cwd: "/work", task: "Inspect" })`
 use the same catalog. Supply a canonical Pi-trusted project root with its own
 `.pi/agents`, not a profile file, symlink or agents directory. Only flat Pi
-profiles are currently eligible through this selector. Global fallback, hidden
+profiles are eligible through this selector, except for the single-target
+sandbox rule below. Global fallback, hidden
 roles and invalid override blocking work as in ordinary discovery. Dots in a
 name have no routing meaning. The selected project supplies registry, ambient
 grant and default append lookup; the child cwd does not select a role.
@@ -58,8 +59,8 @@ relative XDG settings are ignored), separate from legacy status config:
 ```
 
 Only configured aliases resolve. There is no SSH discovery or installation. Portable preflight accepts standalone and
-lineage-only flat Pi roles, not fork. It rejects unmapped mandatory capabilities
-(including extensions, required MCP and codemode), and reports omitted
+lineage-only Pi roles, not fork. It rejects unmapped mandatory capabilities
+(including extensions, required MCP and codemode on SSH), and reports omitted
 optional MCP. It captures the launching source's default append text before
 the role, honors opt-out, and never reads the destination's default.
 
@@ -76,13 +77,28 @@ skill trees containing no sensitive material. A skill grants no tools.
 ### Local Gondolin sandbox
 
 The `guest` alias above selects a **local** Apple Silicon Linux guest. A
-persistent main session can launch a single flat Pi role without nesting.
-The positive list is `read`, `write`, `edit`, `grep`, `find`, `ls`, `bash`
-(as granted) and protected `ask_question`. No ambient extensions, MCP,
-indirect tools, chains or PowerShell. Pi, model access and control remain on
-the host. The child uses the host Pi SDK and provider configuration, not
-project settings or extension-provided models. Use a configured, unambiguous
-model. Guest commands cannot rely on a host shell, host tools or credentials.
+persistent main session can launch flat Pi roles. A chain profile must have
+exactly one non-fork Pi target. Its model is disclosed and must be usable;
+no model override, AGY execution or provider fallback. Pi, model access
+and control remain on the host. Use a configured, unambiguous host Pi SDK
+model. The positive list is `read`, `write`, `edit`, `grep`, `find`, `ls`,
+`bash` (as granted), protected controls and explicitly trusted integrations
+below. No ambient extensions, MCP or PowerShell.
+
+A role with `subagent_agents` can list, launch, message and resume its own
+permitted children. Omit `host` and `workspace` inside the tree: both are
+fixed, even with `subagent_hosts`. Catalog switches still require explicit
+source grants. Each child has its own tool grant, name registry and concurrency
+limit, not its parent's tools. The main controller retains the VM lease until
+every branch ends, even if a coordinator exits first. Changed roles, approvals,
+skills or destinations require a new launch rather than replaying stale grants.
+
+The root's verified skill files are the ceiling for this tree. Descendant
+file/search tools accept paths inside `/workspace` and their own matching
+skill and support roots only (no `..` or escaping links). A child needing
+other files, or requesting Bash without the entire skill view, cannot start.
+Bash can see and modify the shared guest, including other processes and
+temporary files. Do not mix mutually untrusted projects or secrets in a tree.
 
 The operator must separately provide these **trusted** sandbox prerequisites.
 There is no installer or fallback. Verified with Node 26, Pi 1.1.0, Darwin
@@ -120,6 +136,46 @@ upgrades. Optional `allowedHosts` on a sandbox destination restricts the
 hostnames (e.g. `["example.com"]`). No private address exception, general
 TCP forwarding or host loopback access. Guest loopback is separate. This
 is not data loss prevention: treat all guest-readable inputs as disclosable.
+
+#### Trusted sandbox integrations
+
+Default: none. A profile selection alone is never permission. Only approve
+reviewed, operator-controlled code and services. Add `integrations` to a
+sandbox alias in the user-owned `destinations.json`, for example (replace
+the illustrative pins with verified identities):
+
+```json
+{
+  "extensions": [{ "path": "/opt/operator/web/main.ts", "sha256": "<64 lowercase hex digits>" }],
+  "mcp": [{ "name": "docs", "scope": "global", "source": "/opt/operator/agent/mcp.json", "digest": "<64 lowercase hex digits>" }],
+  "support": ["codemode", "tool-search"]
+}
+```
+
+All three fields are optional. The profile must independently select each
+package entry and MCP server. Use canonical, user-owned standalone files
+outside projects and workspace storage, with safe permissions and ancestors.
+Pin the extension entry's SHA-256. For MCP use the exact non-secret
+`mcpServerReferences` entry from `discoverAgentDefinitions` in
+`pi-extension/subagents/agents.ts` after reviewing the effective configuration.
+The digest covers the normalized entry, not the entire JSON file. Only global
+and global-registry scopes are eligible. No project substitution. Changed
+identity, missing mandatory grants and unapproved extensions fail closed.
+An optional server without approval or required support is omitted visibly.
+Enable SDK support explicitly for selected MCP exposures (codemode or deferred)
+or profile `builtin-tools: [codemode]`. No codemode model helpers.
+
+Approval trusts an entire integration, its dependencies, hooks and later
+registrations as **host code**, not just individual tools. Entry hashes do
+not verify dependencies. Never approve a desktop or unrestricted host tool
+to get web access. To retain rendered Markdown (for example Firecrawl), select
+and authorize your reviewed search/fetch integration. Its network reach,
+private-address filtering and data handling are independent of Gondolin;
+the local proof uses stand-ins, not live service isolation. Large returned
+text blocks can be paged with `integration_result` using the returned ID
+and offset (last eight blocks in this run). No host path in output is
+opened. Integrations that return only a host file path must supply content
+through their own authorized interface instead.
 
 ### SSH bootstrap and control
 

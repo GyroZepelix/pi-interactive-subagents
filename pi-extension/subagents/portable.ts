@@ -90,7 +90,7 @@ export function portablePolicy(role: AgentDefinition, target: Destination, cwd?:
   if (role.modelChain || (role.cli ?? "pi") !== "pi" || role.sessionMode === "fork") {
     throw new Error("Only flat, non-fork Pi roles are portable");
   }
-  if (role.requiredMcpServers.length || role.extensions.length || role.builtinTools.includes("codemode") ||
+  if ((target.type === "ssh" && (role.requiredMcpServers.length || role.extensions.length || role.builtinTools.includes("codemode"))) ||
       (target.type === "sandbox" && role.builtinTools.includes("powershell"))) {
     throw new Error("Mandatory capability has no authorized destination mapping");
   }
@@ -100,6 +100,6 @@ export function portablePolicy(role: AgentDefinition, target: Destination, cwd?:
       (target.type === "sandbox" && posix.isAbsolute(directory)))) throw new Error("Invalid destination cwd");
   return {
     cwd: directory ?? null,
-    diagnostics: role.mcpServers.map(name => `Optional MCP unavailable at destination: ${name}`),
+    diagnostics: (target.type === "sandbox" ? [] : role.mcpServers).map(name => `Optional MCP unavailable at destination: ${name}`),
   };
 }

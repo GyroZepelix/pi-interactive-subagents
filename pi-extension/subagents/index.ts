@@ -2,7 +2,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { authorizedCatalog, childProjectTrusted, fingerprint, type ActiveSource, type Authority, type Caller } from "./authority.ts";
 import { portablePolicy, portableSkills } from "./portable.ts";
 import { registerWorkspace } from "./workspace.ts";
-import { guestOwner, guestPolicy, launchGuestPi } from "./guest.ts";
+import { guestBranch, type ChildSlot } from "./guest-tree.ts";
+import { guestIntegrations, guestOwner, guestPolicy, guestRole, guestSkillRoots, launchGuestPi } from "./guest.ts";
 import { destination } from "./destinations.ts";
 import { stageSshAssets } from "./ssh-bootstrap.ts";
 import { bindInference } from "./inference-relay.ts";
@@ -712,6 +713,8 @@ interface SubagentResult {
  * State for a launched (but not yet completed) subagent.
  */
 interface RunningSubagent extends local.LocalRun {
+  nested?: ChildSlot;
+  authorizeGuest?: () => Promise<void>;
   human?: ReturnType<typeof humanAccess>;
   ssh?: { control: SshControl; manager: object; parentId: string; writes: Set<string>; authorize(): Promise<void> };
   id: string;
@@ -1441,7 +1444,8 @@ async function portableMaterial(
   const discovery = await authorizedCatalog(ctx, caller, params.profileFrom, params.host);
   const role = discovery.agents.find(agent => agent.name === params.agent);
   if (!role || !discovery.target) throw new Error("Unauthorized or invalid portable role");
-  const agent = applyPiProfileDefaults(role);
+  const sandbox = discovery.target.type === "sandbox";
+  const agent = applyPiProfileDefaults(sandbox ? guestRole(role, params.model) : role);
   const policy = portablePolicy(agent, discovery.target, params.cwd);
   const model = params.model?.trim() ?? agent.model ?? null;
   if ((params.model !== undefined && !model) || (model && /[\\\x00-\x1f\x7f]|^[/.-]/.test(model))) {
@@ -1455,6 +1459,10 @@ async function portableMaterial(
   const skills = await portableSkills(agent, discovery.target, agentDir, content);
   const name = params.name?.trim() ?? agent.name;
   if (!name || /[\x00-\x1f\x7f]/.test(name)) throw new Error("Invalid portable runtime name");
+  const lineage = discovery.lineage(agent.name);
+  const integrations = discovery.target.type === "sandbox" ? guestIntegrations(agent, discovery.target.integrations,
+    [ctx.cwd, ...lineage.map(item => item.cwd),
+      ...(discovery.projectAgentsDir ? [dirname(dirname(discovery.projectAgentsDir))] : [])], policy.diagnostics) : undefined;
   const launch = {
     version: 1, host: params.host, kind: discovery.target.type, ...policy,
     agent: agent.name, name, model, thinking: agent.thinking ?? null,
@@ -1463,10 +1471,10 @@ async function portableMaterial(
     prompt: { mode, defaultAppend, role: mode === "task" ? null : agent.body },
     task: buildSubagentTask({ task: params.task, body: agent.body,
       systemPromptMode: mode === "task" ? undefined : mode, autoExit: !!agent.autoExit, inheritsConversationContext: false }),
-    builtinTools: agent.builtinTools, spawnable: agent.subagentAgents, skills,
-    authority: fingerprint({ target: discovery.target, lineage: discovery.lineage(agent.name), defaultAppend }),
+    builtinTools: sandbox ? agent.builtinTools.filter(t => t !== "codemode") : agent.builtinTools, spawnable: agent.subagentAgents, skills,
+    authority: fingerprint({ target: discovery.target, lineage, defaultAppend }),
   };
-  return { launch, target: discovery.target };
+  return { launch, target: discovery.target, lineage, integrations, chain: !!role.modelChain };
 }
 
 /** Preparation without committing to a launch. */
@@ -1619,9 +1627,20 @@ async function runSsh(pi: ExtensionAPI, ctx: ExtensionContext, params: PortableR
   }
 }
 
+interface NestedGuest {
+  owner: ReturnType<typeof guestOwner>;
+  image: string;
+  skills: Awaited<ReturnType<typeof portableSkills>>["files"];
+  parentId: string;
+  artifact: string;
+  caller: Caller;
+  slot: ChildSlot;
+  authorize(): Promise<void>;
+}
+
 async function runGuest(
   pi: ExtensionAPI, ctx: ExtensionContext, workspaces: ReturnType<typeof registerWorkspace>,
-  params: PortableRequest, selection?: string, saved?: GuestNameRegistryEntry,
+  params: PortableRequest, selection?: string, saved?: GuestNameRegistryEntry, nested?: NestedGuest,
 ) {
   const failure = (reason: string) => denied(new Error(reason + "; no local fallback"));
   const controller = workspaces?.current();
@@ -1631,23 +1650,29 @@ async function runGuest(
     return failure("Sandbox requires a main persistent session, task and valid workspace selection");
   }
   if (!isMuxAvailable()) return muxUnavailableResult();
-  const parentId = manager.getSessionId();
-  const artifact = getArtifactDir(manager.getSessionDir(), parentId);
-  const slot = reserveLaunchSlot();
+  const parentId = nested?.parentId ?? manager.getSessionId();
+  const artifact = nested?.artifact ?? getArtifactDir(manager.getSessionDir(), parentId);
+  const slot = nested ? { release() {} } : reserveLaunchSlot();
   if ("error" in slot) return launchCapResult(slot.error);
-  const claim = claimRuntimeName(params.name, params.agent, saved ? undefined : new Set(Object.keys(readNameRegistry(artifact))));
+  const claim = nested ? { name: params.name! } :
+    claimRuntimeName(params.name, params.agent, saved ? undefined : new Set(Object.keys(readNameRegistry(artifact))));
   if ("error" in claim) { slot.release(); return failure(claim.error); }
   const name = claim.name;
   const signal = getModuleAbortSignal();
+  const token = randomUUID();
+  let branch: Awaited<ReturnType<typeof guestBranch>> | undefined;
   let owner: ReturnType<typeof guestOwner> | undefined;
   let surface: string | undefined;
   let workspace: string | undefined;
   try {
     const request = { ...params, name };
     const content = new Map<string, Buffer>();
-    const { launch, target } = await portableMaterial(ctx, request, currentCaller(), saved?.defaultAppend, content);
-    if (target.type !== "sandbox") throw new Error("Sandbox destination changed");
+    const caller = nested?.caller ?? currentCaller();
+    const material = await portableMaterial(ctx, request, caller, saved?.defaultAppend, content);
+    const { launch, target, lineage, integrations, chain } = material;
+    if (target.type !== "sandbox" || !integrations) throw new Error("Sandbox destination changed");
     const policy = guestPolicy(launch);
+    const roots = nested && guestSkillRoots(nested.skills, launch.skills.files, policy.tools);
     const selected = launch.model ?? (ctx.model && `${ctx.model.provider}/${ctx.model.id}`);
     const matches = ctx.modelRegistry.getAll().filter(m => selected === m.id || selected === `${m.provider}/${m.id}`);
     const model = matches[0];
@@ -1660,10 +1685,10 @@ async function runGuest(
     if (saved && (saved.parentId !== parentId || getSessionId(sessionFile) !== sessionId || lookupPiBinding(sessionFile) ||
         !isDeepStrictEqual(resolveNameInRegistry(artifact, name), saved))) throw new Error("Sandbox session changed or still active");
     signal.throwIfAborted();
-    owner = guestOwner();
+    owner = nested?.owner ?? guestOwner();
     const guest = owner;
-    workspaces.guests.add(guest.stop);
-    const image = await guest.prepare(target.image, launch.skills.files, content, [ctx.cwd, params.profileFrom ?? ctx.cwd]);
+    if (!nested) workspaces.guests.add(guest.stop);
+    const image = nested?.image ?? await guest.prepare(target.image, launch.skills.files, content, [ctx.cwd, params.profileFrom ?? ctx.cwd]);
     signal.throwIfAborted();
     workspace = selection && selection !== "snapshot" && selection !== "empty" ? selection :
       (await controller.manage(ctx, { action: "create", mode: selection as "empty" | "snapshot" | undefined })).id;
@@ -1671,7 +1696,32 @@ async function runGuest(
     const { provider, id: modelId, api } = model;
     const digest = fingerprint({ grant, workspace, image, parentId, sessionId, provider, modelId, api });
     if (saved && saved.digest !== digest) throw new Error("Sandbox role, workspace or destination changed");
-    await guest.boot(() => controller.start(ctx, workspace!), policy, target.allowedHosts);
+    if (!nested) await guest.boot(() => controller.start(ctx, workspace!), policy, target.allowedHosts);
+    const authorize = async () => {
+      await nested?.authorize();
+      await revalidatePortableLaunch(ctx, request, launch, caller);
+      if (workspaces.current() !== controller) throw new Error("Inactive sandbox controller");
+      signal.throwIfAborted();
+    };
+    if (launch.spawnable.length) {
+      const delegate: Caller = { sandbox: params.host, self: launch.agent, names: new Set(launch.spawnable), lineage };
+      const registry = join(dir, "children");
+      mkdirSync(registry, { recursive: true, mode: 0o700 });
+      branch = await guestBranch({
+        registry, cap: launchCap, signal, authorize,
+        async list(source) {
+          const catalog = await authorizedCatalog(ctx, delegate, source, params.host);
+          return catalog.agents.filter(agent => !agent.disableModelInvocation).map(agent => agent.name);
+        },
+        start(child, slot, prior) {
+          return runGuest(pi, ctx, workspaces, { ...child, host: params.host }, workspace, prior, {
+            owner: guest, image, parentId: sessionId, artifact: registry, caller: delegate, slot,
+            skills: nested?.skills ?? launch.skills.files, authorize,
+          });
+        },
+      });
+    }
+    await guest.grant(token, policy, roots);
     signal.throwIfAborted();
     const id = randomUUID();
     if (!saved) {
@@ -1684,53 +1734,72 @@ async function runGuest(
     const cursor = local.resumeCursor(sessionFile, sessionId, name);
     surface = createSurfaceOfKind(selectSurfaceKind({ purpose: saved ? "resume" : "spawn", background: launch.background }), name);
     await waitForShell();
-    await revalidatePortableLaunch(ctx, request, launch);
-    signal.throwIfAborted();
+    await authorize();
     if (!saved && !registerName(artifact, name, {
       harness: "sandbox", host: params.host, workspace, parentId, sessionId, digest, agent: launch.agent,
-      profileFrom: params.profileFrom ?? null, model: launch.model, cwd: launch.cwd, defaultAppend: launch.prompt.defaultAppend,
+      profileFrom: params.profileFrom ?? null, model: chain ? null : launch.model, cwd: launch.cwd, defaultAppend: launch.prompt.defaultAppend,
     })) throw new Error("Could not register sandbox session");
     const binding = launchGuestPi(sessionFile, surface, id, {
-      ...policy, socket: guest.socket, skills: launch.skills.names, task: saved ? params.task : task,
+      ...policy, token, integrations, delegation: branch?.socket, socket: guest.socket, skills: launch.skills.names, task: saved ? params.task : task,
       provider, model: modelId, api, thinking: launch.thinking, name, agent: launch.agent, sessionId,
       autoExit: saved ? true : !!launch.autoExit, prompt: launch.prompt,
     });
     const startTime = Date.now();
     const running: RunningSubagent = {
       id, name, task: params.task, agent: launch.agent, surface, startTime, sessionFile, ...binding,
-      human: humanAccess(manager, parentId, binding.control), interactive: !saved && launch.interactive,
+      ...(nested ? { nested: nested.slot } : { human: humanAccess(manager, parentId, binding.control) }),
+      authorizeGuest: authorize, interactive: !saved && launch.interactive,
       statusState: createStatusState({ source: "pi", startTimeMs: startTime }),
     };
-    runningSubagents.set(id, running);
-    startWidgetRefresh();
-    startStatusRefresh(pi);
+    let finished = false;
+    if (nested) {
+      nested.slot.steer = async text => {
+        await authorize();
+        if (finished || running.pendingQuestion?.answerSubmitted) throw new Error("Sandbox run changed or answer pending");
+        return submitRunningPiInput(running, text);
+      };
+    } else {
+      runningSubagents.set(id, running);
+      startWidgetRefresh();
+      startStatusRefresh(pi);
+    }
     void watchSubagent(running, signal).then(async result => {
+      finished = true;
+      const abandoned = branch?.hasChildren();
+      const drained = branch?.close();
+      try { await guest.revoke(token); } finally { await drained; }
+      const summary = local.readResumeMessage(sessionFile, cursor.entryCount);
+      const failed = abandoned || result.exitCode !== 0 || !!result.providerError || !summary;
+      if (nested) return nested.slot.notify({ customType: "subagent_result",
+        content: `Sandbox child ${name}: ${failed ? "failed or interrupted" : summary}` });
       const stopped = await guest.stop();
       if (signal.aborted) return;
       if (!stopped) throw new Error("Missing guest lease");
-      const summary = local.readResumeMessage(sessionFile, cursor.entryCount);
-      const failed = result.exitCode !== 0 || !!result.providerError || !summary;
       const details = { name, agent: launch.agent, workspace, changes: stopped.changes, exitCode: failed ? 1 : 0 };
       deliverSubagentMessage(pi, { customType: "subagent_result", display: true, details,
         content: `${failed ? "Sandbox role failed or interrupted" : summary}\nWorkspace ${workspace}: ${JSON.stringify(stopped.changes)}`,
       }, { triggerTurn: true, deliverAs: "steer" });
-    }).catch(() => {
+    }).catch(async () => {
+      if (nested) return nested.slot.notify({ customType: "subagent_result", content: `Sandbox child ${name} interrupted` });
+      await guest.stop().catch(() => {});
       if (!signal.aborted) deliverSubagentMessage(pi, { customType: "subagent_result", display: true,
         details: { name, workspace, exitCode: 1 }, content: `Workspace ${workspace}: guest shutdown or summary unconfirmed. Inspect before reuse.`,
       }, { triggerTurn: true, deliverAs: "steer" });
-    }).finally(() => workspaces.guests.delete(guest.stop));
+    }).finally(() => { if (!nested) workspaces.guests.delete(guest.stop); });
     return { content: [{ type: "text" as const, text: `Sandbox role ${name} started in workspace ${workspace} with ${provider}/${modelId}. ${launch.diagnostics.join(" ")}` }],
       details: { status: "started", id, name, workspace, host: params.host, agent: launch.agent } };
   } catch (error) {
     if (surface) try { closeSurface(surface); } catch { /* No authority from viewer state. */ }
     let message = (error as Error).message;
-    if (owner) {
+    await branch?.close();
+    if (nested) await nested.owner.revoke(token).catch(() => {});
+    else if (owner) {
       try { await owner.stop(); } catch { message += "; guest shutdown unconfirmed"; }
       workspaces.guests.delete(owner.stop);
     }
     return failure(message + (workspace ? ` (workspace ${workspace})` : ""));
   } finally {
-    reservedNames.delete(name);
+    if (!nested) reservedNames.delete(name);
     slot.release();
   }
 }
@@ -2210,7 +2279,7 @@ async function submitRunningPiInput(running: RunningSubagent, rawMessage: string
       ? { type: "answer", questionId: pending.id, text: rawMessage }
       : { type: "steer", text: rawMessage }), pending?.id)
     : await local.submitPiInput(running.control!, running.name, rawMessage, pending?.id, running.abortController?.signal);
-  if (runningSubagents.get(running.id) === running && pending && running.pendingQuestion === pending) {
+  if ((running.nested || runningSubagents.get(running.id) === running) && pending && running.pendingQuestion === pending) {
     pending.confirmationPending = false;
     if (result.details.status === "delivered") clearMatchingPendingQuestion(running, pending.id);
     else if (result.details.error) pending.answerSubmitted = false;
@@ -3098,6 +3167,10 @@ function announceQuestion(running: RunningSubagent, request: { id: string; quest
   const elapsed = Math.floor((Date.now() - running.startTime) / 1000);
   const replyHint = `\n\nReply with subagent_message({ name: "${name}", message: "…" }). The answer is correlated to this question and the same child run continues after it is acknowledged.`;
 
+  if (running.nested) {
+    running.nested.notify({ customType: "subagent_question", content: `Sandbox child ${name} asks: ${request.question}${replyHint}` });
+    return;
+  }
   latestPi?.sendMessage(
     {
       customType: "subagent_question",
@@ -4268,6 +4341,10 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         // A name that matches a currently-running subagent always steers it.
         const runningMatch = Array.from(runningSubagents.values()).find((r) => r.name === requestedName);
         if (runningMatch) {
+          if (runningMatch.authorizeGuest) {
+            try { await runningMatch.authorizeGuest(); } catch (error) { return denied(error); }
+            if (runningSubagents.get(runningMatch.id) !== runningMatch) return denied(new Error("Sandbox run changed"));
+          }
           if (runningMatch.ssh) {
             try { await runningMatch.ssh.authorize(); }
             catch { return denied(new Error("SSH role or destination changed")); }

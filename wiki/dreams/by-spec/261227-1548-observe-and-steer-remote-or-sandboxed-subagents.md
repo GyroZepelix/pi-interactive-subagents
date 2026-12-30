@@ -1047,3 +1047,99 @@ Outcome: retained learning
 - **Session evidence or selection reason:** The separate fixture exercised a synthetic provider, real Pi and guest-only paths.
 - **Expected future benefit:** Choose the correct test and a clean disk for guest tool changes.
 - **Why this tier:** Specific to the manual verification tier.
+
+## Gamemaster checkpoint: 261227-1548-observe-and-steer-remote-or-sandboxed-subagents/04.03
+
+Date: 2026-12-30
+Dream log: [2026-12-30-2117-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md](../2026-12-30-2117-gamemaster-checkpoint-261227-1548-observe-and-steer-remote-or-sandboxed-subagent.md)
+Outcome: retained learning
+
+### D1. Sandbox routing
+
+- **Exact written text:**
+
+```markdown
+- `subagent` requires `agent` and `task`; `name`, `model` and `cwd` are optional. A configured SSH `host` accepts flat Pi roles. A sandbox also accepts a chain with exactly one non-fork Pi target, without a model override. Only a main-session sandbox launch accepts `workspace` (`snapshot`, `empty` or a controlled ID). Both spawn and `subagents_list` accept `profileFrom`. Listing rejects `host` and `workspace`. No local fallback.
+```
+
+- **Destination and classification:** `wiki/map.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/map.md:36` "a configured SSH or sandbox `host` for flat Pi roles" - Sandbox routing now also accepts a constrained chain.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** `guestRole` and the real reviewer launch selected one Pi model; tests rejected ambiguity and overrides.
+- **Expected future benefit:** Route existing review profiles without enabling remote fallback.
+- **Why this tier:** Corrects the public tool map.
+
+### D2. Alternate catalog scope
+
+- **Exact written text:**
+
+```markdown
+- Ordinary project discovery uses active Pi trust. `profileFrom` requires a canonical absolute trusted project root with its own `.pi/agents` directory. It selects flat Pi roles except on a sandbox launch, where `guestRole` also permits exactly one non-fork Pi target from a chain. That target runs as regular Pi, not an AGY or fallback attempt. Session-only trust does not authorize another root (`pi-extension/subagents/authority.ts`, `pi-extension/subagents/guest.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/agent-profiles.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/agent-profiles.md:8` "currently selects only flat Pi roles" - Trusted alternate catalogs now have a sandbox-only exception.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** The alternate catalog test selected the review target with its prompt and thinking level intact.
+- **Expected future benefit:** Preserve catalog trust checks without rejecting the permitted role.
+- **Why this tier:** Corrects the discovery rule.
+
+### D3. Same-guest delegation
+
+- **Exact written text:**
+
+```markdown
+- Every spawn requires a known role and nesting requires `subagent_agents`. Ordinary Pi uses `PI_SUBAGENT_ALLOWED`; sandbox Pi leaves it empty. The controller checks lineage through a private per-parent channel, keeps names and concurrency limits per parent, and issues separate grants in the same guest and workspace. If a coordinator exits with children outstanding, report interruption and drain the branch before stopping the VM (`pi-extension/subagents/index.ts`, `guest-tree.ts`, `guest-owner.mjs`).
+```
+
+- **Destination and classification:** `wiki/architecture/invariants.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/architecture/invariants.md:5` "is constrained through `PI_SUBAGENT_ALLOWED`" - Sandbox children do not use the ordinary local spawning extension.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** A sibling steer and a third concurrent launch were refused. A child read the VM-only marker after its coordinator quit.
+- **Expected future benefit:** Avoid exposing local execution or releasing the shared lease early.
+- **Why this tier:** Corrects a cross-cutting nesting invariant.
+
+### D4. Host exceptions
+
+- **Exact written text:**
+
+```markdown
+- **Check the executor, not just the tool name.** Keep Pi, inference and protected controls on the host. Disable ambient discovery. For guest file, search and shell tools, reuse only SDK schemas and verify adapter identity before starting the TUI. Never fall back to host built-ins. Host integrations require both profile selection and destination approval: pin canonical extension entries by SHA-256 and global or global-registry MCP references by source, scope, name and semantic digest. Recheck on resume and authorize indirect support separately. Approved code, dependencies and network calls are not guest-isolated (`pi-extension/subagents/guest.ts`, `guest-trust.mjs`, `guest-pi.mjs`, `guest-owner.mjs`, `guest-files.cjs`).
+```
+
+- **Destination and classification:** `wiki/conventions/runtime-safety.md` - `Topic-specific dynamic knowledge` - `SUPERSEDE`
+- **Closest existing guidance:** `wiki/conventions/runtime-safety.md:8` "verify each selected SDK tool uses the guest adapter" - Guest execution and explicitly authorized host integrations have different checks.
+- **Admission basis:** `stale-fact correction`
+- **Session evidence or selection reason:** A late web tool worked, a reserved edit tool stayed unavailable, and changed extension and MCP identities blocked resume.
+- **Expected future benefit:** Prevent name-based approval, stale grants and incorrect network isolation claims.
+- **Why this tier:** Corrects the tool isolation boundary.
+
+### D5. Guest skill ceiling
+
+- **Exact written text:**
+
+```markdown
+- **Bound descendant skills by the root snapshot.** Compare complete skill and support roots, file digests and executable flags, not just names. Restrict nested file and search operations to `/workspace` and the role's matching roots under `/skills`. Refuse Bash with a reduced view: shell access reaches the shared guest (`pi-extension/subagents/guest.ts`, `guest-files.cjs`, `test/integration/gondolin/tree.ts`).
+```
+
+- **Destination and classification:** `wiki/conventions/runtime-safety.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/runtime-safety.md:8` "For a sandbox destination, keep Pi, inference and protected control on the host." - Tool location alone does not constrain a shared skill mount.
+- **Admission basis:** `observed stable contract`
+- **Session evidence or selection reason:** A nested role read approved support but failed alias and traversal probes. Unit checks reject incomplete roots, mode drift and reduced-view Bash.
+- **Expected future benefit:** Reject a shell grant that bypasses role-specific file limits.
+- **Why this tier:** Specific to the shared guest filesystem.
+
+### D6. Delegation teardown proof
+
+- **Exact written text:**
+
+```markdown
+| `APPROVED_A11=synthetic PI_OFFLINE=1 node test/integration/gondolin/tree.ts` | Manual working-tree delegation, host integration stand-ins, Chromium interaction and stopped export. | Obtain approval and use a fresh [A11 setup](../../test/integration/gondolin/README.md). Quit the coordinator with Ctrl+D and verify MCP process exit. Killing a tmux pane left a suspended Pi process and a live MCP server. |
+```
+
+- **Destination and classification:** `wiki/conventions/development.md` - `Topic-specific dynamic knowledge` - `ADD`
+- **Closest existing guidance:** `wiki/conventions/development.md:24` "Manual working-tree Pi TUI and synthetic provider" - The single-role proof does not check coordinator exit or host integrations.
+- **Admission basis:** `observed failure prevention`
+- **Session evidence or selection reason:** The pane-loss probe left both processes present. The revised proof quit Pi, checked MCP PIDs and showed the child still had its guest.
+- **Expected future benefit:** Verify actual teardown rather than inferring it from a vanished pane.
+- **Why this tier:** Specific to the manual integration fixture.

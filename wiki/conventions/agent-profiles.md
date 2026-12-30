@@ -5,7 +5,7 @@
 The package ships no profiles. Definitions are Markdown files under the configured global Pi agent directory's `agents/` folder or the nearest project `.pi/agents/` directory (`pi-extension/subagents/agents.ts`, `docs/agent-definitions.md`).
 
 - Global definitions are always considered.
-- Ordinary project discovery uses active Pi trust. `profileFrom` requires a canonical absolute trusted project root with its own `.pi/agents` directory and currently selects only flat Pi roles. A session-only decision does not authorize another root (`pi-extension/subagents/authority.ts`).
+- Ordinary project discovery uses active Pi trust. `profileFrom` requires a canonical absolute trusted project root with its own `.pi/agents` directory. It selects flat Pi roles except on a sandbox launch, where `guestRole` also permits exactly one non-fork Pi target from a chain. That target runs as regular Pi, not an AGY or fallback attempt. Session-only trust does not authorize another root (`pi-extension/subagents/authority.ts`, `pi-extension/subagents/guest.ts`).
 - Project definitions override global definitions by effective parsed name.
 - An invalid project override blocks fallback to a matching global definition. If an invalid project definition leaves its effective name uncertain, all global definitions are suppressed rather than risking a less restricted fallback.
 - Nested `PI_SUBAGENT_ALLOWED` filtering applies after valid definitions are assembled.

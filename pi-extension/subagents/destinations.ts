@@ -1,3 +1,4 @@
+import { areCanonicalMcpServerReferences, type McpServerReference, type McpSupportTool } from "./mcp-config.ts";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -21,7 +22,13 @@ export function isProjectPath(value: unknown): value is string {
     value === value.trim() && !/[\x00-\x1f\x7f]/.test(value);
 }
 
-export type Destination = ({ type: "ssh"; connection: string; graceSeconds?: number } | { type: "sandbox"; image: string; allowedHosts?: string[] }) & {
+export interface HostIntegrations {
+  extensions?: { path: string; sha256: string }[];
+  mcp?: McpServerReference[];
+  support?: McpSupportTool[];
+}
+
+export type Destination = ({ type: "ssh"; connection: string; graceSeconds?: number } | { type: "sandbox"; image: string; allowedHosts?: string[]; integrations?: HostIntegrations }) & {
   inheritSkills?: "none" | "all" | string[];
   /** Skill name -> explicitly approved sibling support directories. */
   support?: Record<string, string[]>;
@@ -35,13 +42,26 @@ function names(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(isAlias) && new Set(value).size === value.length;
 }
 
+function validIntegrations(value: unknown): value is HostIntegrations {
+  if (!record(value) || !Object.keys(value).every(key => ["extensions", "mcp", "support"].includes(key))) return false;
+  const { extensions, mcp, support } = value;
+  return (extensions === undefined || (Array.isArray(extensions) &&
+      extensions.every(item => record(item) && Object.keys(item).length === 2 && isProjectPath(item.path) &&
+        typeof item.sha256 === "string" && /^[0-9a-f]{64}$/.test(item.sha256)) &&
+      new Set(extensions.map(item => item.path)).size === extensions.length)) &&
+    (mcp === undefined || (areCanonicalMcpServerReferences(mcp) &&
+      mcp.every(item => item.scope === "global" || item.scope === "global-registry"))) &&
+    (support === undefined || (names(support) && support.every(name => name === "codemode" || name === "tool-search")));
+}
+
 function validDestination(value: unknown): value is Destination {
   if (!record(value) || (value.type !== "ssh" && value.type !== "sandbox")) return false;
   const field = value.type === "ssh" ? "connection" : "image";
   const { inheritSkills, support } = value;
   const grace = value.graceSeconds;
   return Object.keys(value).every(key => ["type", field, "inheritSkills", "support"].includes(key) ||
-      (value.type === "ssh" && key === "graceSeconds") || (value.type === "sandbox" && key === "allowedHosts")) &&
+      (value.type === "ssh" && key === "graceSeconds") || (value.type === "sandbox" && ["allowedHosts", "integrations"].includes(key))) &&
+    (value.integrations === undefined || validIntegrations(value.integrations)) &&
     (value.allowedHosts === undefined || names(value.allowedHosts)) &&
     (grace === undefined || (typeof grace === "number" && Number.isSafeInteger(grace) && grace >= 5 && grace <= 86400)) &&
     isAlias(value[field]) &&

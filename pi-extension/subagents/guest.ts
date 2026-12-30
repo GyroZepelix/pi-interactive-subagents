@@ -1,8 +1,12 @@
 import { fork } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isAlias, storageRoots } from "./destinations.ts";
+import type { AgentDefinition } from "./agents.ts";
+import { verifyIntegration } from "./guest-trust.mjs";
+import { verifyMcpServerReferences, type McpSupportTool, type McpServerReference } from "./mcp-config.ts";
+import { isDeepStrictEqual } from "node:util";
+import { isAlias, storageRoots, type HostIntegrations } from "./destinations.ts";
 import { CONTROL_RUNTIME_ENV, reservePiBinding, runtimeRoot } from "./pi-control-binding.ts";
 import { completionSuffix, sendLongCommand, shellEscape } from "./tmux.ts";
 import { tagChildSurface, prepareActivityFile, prepareSubagentDoneFile } from "./local-launch.ts";
@@ -14,6 +18,7 @@ export function launchGuestPi(sessionFile: string, surface: string, id: string, 
   agent: string; name: string; autoExit: boolean; sessionId: string; provider: string; model: string;
   api: string; task: string; socket: string; tools: string[]; cwd: string; skills: string[];
   prompt: object; thinking: string | null;
+  integrations: HostIntegrations; token: string; delegation?: string;
 }) {
   if (process.env.PI_PACKAGE_DIR) throw new Error("Sandbox requires the host Pi SDK without package overrides");
   const dir = dirname(sessionFile);
@@ -43,13 +48,81 @@ export function launchGuestPi(sessionFile: string, surface: string, id: string, 
 type Lease = ReturnType<ReturnType<typeof workspaceController>["start"]>;
 const supported = new Set(["read", "write", "edit", "grep", "find", "ls", "bash"]);
 
+export function guestRole(role: AgentDefinition, override?: string): AgentDefinition {
+  if (!role.modelChain) return role;
+  const targets = role.modelChain.filter(t => t.cli === "pi" && t.sessionMode !== "fork");
+  if (targets.length !== 1 || override !== undefined) {
+    throw new Error("Sandbox chain requires exactly one compatible Pi target and no model override");
+  }
+  return { ...role, ...targets[0], modelChain: undefined, autoExit: true, interactive: false };
+}
+
+export function guestIntegrations(role: AgentDefinition, trusted: HostIntegrations = {}, projects: string[], diagnostics: string[]) {
+  const support = new Set<McpSupportTool>();
+  const mcp: McpServerReference[] = [];
+  const normalize = (p: string) => p.replace(/^\/(tmp|var)\//, "/private/$1/").normalize().toLowerCase();
+  function outsideProjects(path: string) {
+    if ([...projects, storageRoots().data].some(p => normalize(path).startsWith(normalize(p) + "/"))) {
+      throw new Error("Host integrations must be separate from projects and workspace storage");
+    }
+  }
+  if (role.builtinTools.includes("codemode") || role.extensionPaths.length || role.mcpServerReferences.length) {
+    const path = realpathSync(join(storageRoots().config, "destinations.json"));
+    outsideProjects(path);
+    verifyIntegration(path);
+  }
+  if (role.builtinTools.includes("codemode")) {
+    if (!trusted.support?.includes("codemode")) throw new Error("Missing host codemode approval");
+    support.add("codemode");
+  }
+  const extensions = role.extensionPaths.map(path => {
+    const entry = trusted.extensions?.find(item => item.path === path);
+    if (!entry || dirname(path) === dirname(fileURLToPath(import.meta.url))) {
+      throw new Error("Missing or reserved host extension approval");
+    }
+    outsideProjects(path);
+    verifyIntegration(path, entry.sha256);
+    return entry;
+  });
+  for (const name of role.mcpServers) {
+    const ref = role.mcpServerReferences.find(r => r.name === name);
+    const approved = trusted.mcp?.find(r => r.name === name);
+    if (ref && approved) {
+      if (!isDeepStrictEqual(ref, approved)) throw new Error("Host MCP identity changed: " + name);
+      outsideProjects(ref.source);
+      verifyIntegration(ref.source);
+      const verified = verifyMcpServerReferences([ref]);
+      if ("errors" in verified) throw new Error("Host MCP verification failed: " + name);
+      if (verified.supportTools.every(tool => trusted.support?.includes(tool))) {
+        mcp.push(ref);
+        for (const tool of verified.supportTools) support.add(tool);
+        continue;
+      }
+    }
+    if (role.requiredMcpServers.includes(name)) throw new Error("Mandatory host MCP grant missing: " + name);
+    diagnostics.push("Optional MCP unavailable at destination: " + name);
+  }
+  return { extensions, mcp, support: [...support] };
+}
+
 export function guestPolicy(role: { builtinTools: string[]; spawnable: string[]; cwd: string | null }) {
-  if (role.spawnable.length || role.builtinTools.some(tool => !supported.has(tool))) {
-    throw new Error("Unsupported sandbox capability or delegation");
+  if (role.builtinTools.some(tool => !supported.has(tool))) {
+    throw new Error("Unsupported sandbox capability");
   }
   const cwd = posix.join("/workspace", role.cwd ?? ".");
   if (cwd !== "/workspace" && !cwd.startsWith("/workspace/")) throw new Error("Invalid guest cwd");
   return { tools: role.builtinTools, cwd };
+}
+
+export function guestSkillRoots(ceiling: Asset[], files: Asset[], tools: string[]) {
+  const available = new Map(ceiling.map(asset => [asset.path, asset]));
+  const roots = new Set(files.map(asset => asset.path.split("/")[0]));
+  const visible = ceiling.filter(asset => roots.has(asset.path.split("/")[0]));
+  if (files.length !== visible.length || files.some(asset => !isDeepStrictEqual(available.get(asset.path), asset)) ||
+      (tools.includes("bash") && files.length !== ceiling.length)) {
+    throw new Error("Incompatible guest skill or shell grant");
+  }
+  return ["/workspace", ...[...roots].map(root => "/skills/" + root)];
 }
 
 /** A clean, one-shot owner pins the native SDK and image before taking a
@@ -124,6 +197,15 @@ export function guestOwner() {
         const { directory, identity } = lease;
         await command("boot", { directory, identity, ...role, allowedHosts, socket, skills });
       });
+    },
+    grant(token: string, role: ReturnType<typeof guestPolicy>, roots?: string[]) {
+      return exclusive(async () => {
+        if (closing || !lease) throw new Error("Guest not available");
+        await command("grant", { token, ...role, roots });
+      });
+    },
+    revoke(token: string) {
+      return exclusive(() => closing ? Promise.resolve("closing") : command("revoke", token));
     },
     stop() {
       return closing ??= exclusive(async () => {

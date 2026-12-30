@@ -2,7 +2,7 @@
 
 ## Invariants
 
-- Every spawn names a known agent. Nested spawning is granted only by a non-empty `subagent_agents` profile field and is constrained through `PI_SUBAGENT_ALLOWED` (`pi-extension/subagents/index.ts`).
+- Every spawn requires a known role and nesting requires `subagent_agents`. Ordinary Pi uses `PI_SUBAGENT_ALLOWED`; sandbox Pi leaves it empty. The controller checks lineage through a private per-parent channel, keeps names and concurrency limits per parent, and issues separate grants in the same guest and workspace. If a coordinator exits with children outstanding, report interruption and drain the branch before stopping the VM (`pi-extension/subagents/index.ts`, `guest-tree.ts`, `guest-owner.mjs`).
 - Omitted runtime names receive deterministic suffixes across running, in-flight, and completed agents. Explicit collisions are rejected rather than suffixed (`pi-extension/subagents/index.ts`, `pi-extension/subagents/session.ts`).
 - Replay stored permissions, never a fresh grant. Revalidate exact MCP references in v2 through v4, required skill files in v3 and v4, and current catalog lineage and grants in v4. Refuse drift before pane creation (`pi-extension/subagents/index.ts`, `pi-extension/subagents/session.ts`, `pi-extension/subagents/authority.ts`).
 - Healthy active and waiting snapshots do not become stalled merely because they are old; missing or invalid snapshots cross a fixed 60-second watchdog threshold, and only then are labelled `no activity` or `invalid activity` (`pi-extension/subagents/status.ts`).

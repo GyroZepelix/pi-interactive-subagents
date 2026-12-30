@@ -1,9 +1,9 @@
 // Executed by Node INSIDE Gondolin, never imported on the host. File names,
 // symlinks, cwd, rg options and file bytes are interpreted only in the guest.
 const fs = require('node:fs');
-const { dirname } = require('node:path');
+const { dirname, resolve } = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { tool, args } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { tool, args, roots } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const { path = '.', pattern, limit, offset = 1 } = args;
 const log = text => process.stdout.write(text);
 function lines(list, count) {
@@ -32,6 +32,19 @@ function edit() {
   log('Edited ' + path);
 }
 try {
+  // Descendants see only the link-free project mount and explicitly
+  // selected immutable skill roots. Reject aliases, including a symlink
+  // outside these mounts followed by '..', before opening any file.
+  if (roots) {
+    const absolute = resolve(path);
+    if (!roots.some(root => absolute === root || absolute.startsWith(root + '/')) ||
+        path.split('/').includes('..') || (path.startsWith('/') && path !== absolute && path !== absolute + '/')) {
+      throw Error('Path outside the role grant');
+    }
+    let existing = absolute;
+    while (!fs.existsSync(existing)) existing = dirname(existing);
+    if (fs.realpathSync(existing) !== existing) throw Error('Indirect path denied');
+  }
   switch (tool) {
     case 'read': {
       const bytes = fs.readFileSync(path);

@@ -4,7 +4,7 @@ Plan: `../plan.md`
 Mode: sliced
 Assurance: high - remote inference uses provider authority, guest isolation protects personal files and credentials, and autonomous deletion can lose unexported work.
 Review tier: high - scoped checks and focused review per slice; separate Standards and Spec reviews at each segment boundary, expanded to whole-plan scope at the final gate.
-Current: `04.03`
+Current: `04.04`
 Expected implementation sessions: 12
 Implementation starting checkpoint: `439843f47b6671059ca971a16a015a0707558964`
 
@@ -142,7 +142,7 @@ Boundary 04.01 -> 04.02: Prove input boundaries and destructive cleanup independ
 
 Boundary 04.02 -> 04.03: An individual role must be confined before allowing it to delegate.
 
-- [ ] 04.03: Enforce nested isolation, trusted integrations and browser acceptance (packet: `./04-03-guest-delegation.md`)
+- [x] 04.03: Enforce nested isolation, trusted integrations and browser acceptance (packet: `./04-03-guest-delegation.md`)
 
 Boundary 04.03 -> 04.04: Verify the complete local workflow before interpreting remote performance results.
 

@@ -81,3 +81,22 @@ synthetic loopback provider, host traps and short socket directory. It
 exercises denied launches, all seven operations, skill isolation, live and
 stopped parent access, explicit continuation, a fresh guest and removal.
 Verify closure and clean up only the owned temporary directory as above.
+
+## Delegation and browser A11 (separate manual proof)
+
+Obtain the same setup, image and teardown approvals. Use a new private
+`/tmp/b7-a11-XXXXXX` root and follow A10 setup through moving the bundle
+only. Instead of running the single-role test, from the worktree root run:
+
+```sh
+APPROVED_A11=synthetic PI_OFFLINE=1 node test/integration/gondolin/tree.ts
+```
+
+The proof uses only controlled loopback HTTP services after setup, a local
+marker MCP server, a synthetic trusted host extension and a guest-only app.
+It spawns competing Pi children, intentionally closes its own coordinator
+pane and checks the guest survives for the remaining child. Expect an actual
+Chromium DOM change and PNG digest, stopped export, independent copy after
+removal, and no ambient or denied service markers. It does not test external
+providers, real web services or their private-network protections. Verify
+fixture shutdown and remove only the owned temporary tree.
