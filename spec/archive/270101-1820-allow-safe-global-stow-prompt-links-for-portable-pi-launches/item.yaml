@@ -1,0 +1,13 @@
+schema_version: 2
+id: 270101-1820-allow-safe-global-stow-prompt-links-for-portable-pi-launches
+title: Allow safe global Stow prompt links for portable Pi launches
+kind: work-item
+work_type: bug
+parent: null
+route: quick-plan
+status: completed
+superseded_by: null
+created_at: '2027-01-01T18:20:49+01:00'
+updated_at: '2027-01-01T20:55:15+01:00'
+external_refs: []
+wiki_refs: []

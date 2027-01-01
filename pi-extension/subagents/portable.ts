@@ -1,8 +1,60 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { basename, dirname, join, posix } from "node:path";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
+import { basename, dirname, join, posix, resolve } from "node:path";
 import { enabledGlobalSkills, type AgentDefinition } from "./agents.ts";
 import { isAlias, type Destination } from "./destinations.ts";
+
+const appendName = "APPEND_SYSTEM.md";
+
+export class PortablePromptError extends Error {
+  constructor(global: boolean) {
+    super(global ? "Unsafe portable append prompt: check the global APPEND_SYSTEM.md file, link and permissions"
+      : "Unsafe portable append prompt: project .pi/APPEND_SYSTEM.md must be a regular file, not a link");
+  }
+}
+
+// A Stow link is an operator selection only when neither its parent nor the
+// target's ancestors allow other users to replace entries along the path.
+function protectedParents(path: string, uid: number) {
+  for (let dir = dirname(path); dir !== "/"; dir = dirname(dir)) {
+    const s = lstatSync(dir);
+    if (!s.isDirectory() || (s.uid !== uid && s.uid !== 0) ||
+        ((s.mode & 0o022) && !(s.uid === 0 && s.mode & 0o1000))) return false;
+  }
+  return true;
+}
+
+export function portableAppend(cwd: string, agentDir: string, trusted: boolean) {
+  for (const global of trusted ? [false, true] : [true]) {
+    const source = join(global ? agentDir : join(cwd, ".pi"), appendName);
+    const unsafe = new PortablePromptError(global);
+    try {
+      const entry = lstatSync(source, { throwIfNoEntry: false });
+      if (!entry) continue;
+      const base = global ? realpathSync(agentDir) : join(realpathSync(cwd), ".pi");
+      let file = join(base, appendName);
+      let expected = entry;
+      if (entry.isSymbolicLink()) {
+        const uid = process.getuid?.();
+        if (!global || uid === undefined || entry.uid !== uid || !protectedParents(file, uid)) throw unsafe;
+        file = resolve(base, readlinkSync(source));
+        if (basename(file) !== appendName || !protectedParents(file, uid)) throw unsafe;
+        expected = lstatSync(file);
+        if (expected.uid !== uid || (expected.mode & 0o022)) throw unsafe;
+      }
+      if (!expected.isFile() || expected.nlink !== 1 || realpathSync(source) !== file) throw unsafe;
+      const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        const opened = fstatSync(fd);
+        if (opened.dev !== expected.dev || opened.ino !== expected.ino || !opened.isFile() ||
+            opened.nlink !== 1 || opened.uid !== expected.uid || opened.mode !== expected.mode ||
+            realpathSync(source) !== file) throw unsafe;
+        return readFileSync(fd, "utf8");
+      } finally { closeSync(fd); }
+    } catch { throw unsafe; } // Never include local paths or file contents in diagnostics.
+  }
+  return null;
+}
 
 export interface Asset {
   path: string;

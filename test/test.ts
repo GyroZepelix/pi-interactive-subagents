@@ -546,6 +546,73 @@ describe("authorized portable roles", () => {
       await assert.rejects(prepare(ctx, params), /logical package/);
     }));
 
+  it("accepts a Stow-linked global prompt but never a linked project prompt", () =>
+    fixture(async ({ ctx, params, other, globalDir, agents }) => {
+      const target = join(dirname(realpathSync(globalDir)), "dotfiles/.pi/agent/APPEND_SYSTEM.md");
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, "global from dotfiles", { mode: 0o644 });
+      const link = join(globalDir, "APPEND_SYSTEM.md");
+      symlinkSync("../dotfiles/.pi/agent/APPEND_SYSTEM.md", link);
+      const saved = await prepare(ctx, params);
+      assert.equal(saved.prompt.defaultAppend, "global from dotfiles");
+      assert.equal((await prepare(ctx, { ...params, host: "private" })).prompt.defaultAppend, "global from dotfiles");
+      const project = join(other, ".pi/APPEND_SYSTEM.md");
+      writeFileSync(project, "project");
+      assert.equal((await prepare(ctx, params)).prompt.defaultAppend, "project");
+      fs.unlinkSync(project);
+      symlinkSync(target, project);
+      await assert.rejects(prepare(ctx, params), /Unsafe portable append/);
+      fs.unlinkSync(project);
+      fs.unlinkSync(link);
+      symlinkSync(target, link);
+      writeFileSync(target, "edited");
+      await replay(ctx, params, saved);
+      assert.equal((await prepare(ctx, params)).prompt.defaultAppend, "edited");
+      fs.unlinkSync(target);
+      await assert.rejects(prepare(ctx, params), /Unsafe portable append/);
+      writeAgentFile(agents, "scan.v2", "disable-default-append-system: true");
+      assert.equal((await prepare(ctx, params)).prompt.defaultAppend, null);
+    }));
+
+  it("refuses unsafe global prompt redirects without exposing file names or contents", () =>
+    fixture(async ({ ctx, params, globalDir }) => {
+      const dir = join(dirname(realpathSync(globalDir)), "dotfiles");
+      mkdirSync(dir);
+      const link = join(globalDir, "APPEND_SYSTEM.md");
+      const target = join(dir, "APPEND_SYSTEM.md");
+      const secret = join(dir, "auth.json");
+      writeFileSync(secret, "private marker");
+      const reject = () => assert.rejects(prepare(ctx, params), (error: Error) =>
+        /^Unsafe portable append/.test(error.message) && !error.message.includes(dir) &&
+        !error.message.includes("auth.json") && !error.message.includes("private marker"));
+      symlinkSync(secret, link);
+      await reject();
+      fs.unlinkSync(link);
+      symlinkSync(target, link);
+      symlinkSync(secret, target);
+      await reject();
+      fs.unlinkSync(target);
+      fs.linkSync(secret, target);
+      await reject();
+      fs.unlinkSync(target);
+      writeFileSync(target, "unsafe modes");
+      fs.chmodSync(target, 0o666);
+      await reject();
+      fs.chmodSync(target, 0o600);
+      fs.chmodSync(dir, 0o777);
+      await reject();
+      fs.chmodSync(dir, 0o700);
+      fs.unlinkSync(link);
+      const alias = join(dirname(dir), "dotfiles-alias");
+      symlinkSync(dir, alias);
+      symlinkSync(join(alias, "APPEND_SYSTEM.md"), link);
+      await reject();
+      fs.unlinkSync(link);
+      symlinkSync(target, link);
+      fs.chmodSync(globalDir, 0o775);
+      await reject();
+    }));
+
   it("captures source prompts once and rejects unsupported harness, mode and destination grants", () =>
     fixture(async ({ ctx, params, other, globalDir, agents, set, ssh }) => {
       writeFileSync(join(globalDir, "APPEND_SYSTEM.md"), "global default");

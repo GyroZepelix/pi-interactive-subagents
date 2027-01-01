@@ -45,6 +45,7 @@ Repository-local planning and execution artifacts.
 | [Observe and steer remote or sandboxed subagents](./archive/261227-1548-observe-and-steer-remote-or-sandboxed-subagents/plan.md) | work-item | completed | 2026-12-30 |
 | [Run existing Pi profiles and nested agents on trusted SSH hosts](./archive/261230-2253-run-existing-pi-profiles-and-nested-agents-on-trusted-ssh-hosts/plan.md) | work-item | completed | 2026-12-30 |
 | [Add a reusable Linux bootstrapper for Pi SSH destinations](./archive/270101-1657-add-a-reusable-linux-bootstrapper-for-pi-ssh-destinations/plan.md) | work-item | completed | 2027-01-01 |
+| [Allow safe global Stow prompt links for portable Pi launches](./archive/270101-1820-allow-safe-global-stow-prompt-links-for-portable-pi-launches/plan.md) | work-item | completed | 2027-01-01 |
 <!-- spec-items:archive:end -->
 
 ## Templates

@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { authorizedCatalog, childProjectTrusted, fingerprint, type ActiveSource, type Authority, type Caller } from "./authority.ts";
 import { capabilityArgs, SPAWNING_TOOLS, CONTROL_TOOLS as SUBAGENT_CONTROL_TOOLS } from "./capability-rules.ts";
-import { portablePolicy, portableSkills } from "./portable.ts";
+import { portableAppend, portablePolicy, PortablePromptError, portableSkills } from "./portable.ts";
 import { registerWorkspace } from "./workspace.ts";
 import { guestBranch, type ChildSlot } from "./guest-tree.ts";
 import { guestIntegrations, guestOwner, guestPolicy, guestRole, guestSkillRoots, launchGuestPi } from "./guest.ts";
@@ -22,7 +22,6 @@ import {
   writeFileSync,
   existsSync,
   mkdirSync,
-  lstatSync,
   copyFileSync,
   unlinkSync,
   statSync,
@@ -1400,22 +1399,6 @@ function prepareAgentLaunch(
   };
 }
 
-// Never dereference a project-controlled prompt link into an unrelated
-// local file when preparing material for another machine.
-function portableAppend(cwd: string, agentDir: string, trusted: boolean) {
-  for (const root of trusted ? [join(cwd, ".pi"), agentDir] : [agentDir]) {
-    const file = join(root, "APPEND_SYSTEM.md");
-    const stat = lstatSync(file, { throwIfNoEntry: false });
-    if (!stat) continue;
-    const canonical = root === agentDir ? realpathSync(agentDir) : join(realpathSync(cwd), ".pi");
-    if (!stat.isFile() || stat.nlink !== 1 || realpathSync(file) !== join(canonical, "APPEND_SYSTEM.md")) {
-      throw new Error("Unsafe portable append prompt");
-    }
-    return readFileSync(file, "utf8");
-  }
-  return null;
-}
-
 type PortableRequest = Omit<Static<typeof SubagentParams>, "host" | "workspace"> & { host: string };
 
 /** Resolution boundary only. No local launch arguments or execution capability
@@ -1639,7 +1622,7 @@ async function runSsh(pi: ExtensionAPI, ctx: ExtensionContext, params: PortableR
         ...(chain && { model: launch.model }) },
     };
   } catch (error) {
-    const message = error instanceof SshCapabilityError || error instanceof Error &&
+    const message = error instanceof SshCapabilityError || error instanceof PortablePromptError || error instanceof Error &&
       /^(Missing or incompatible target prerequisite: \w+|SSH chain requires .*|SSH extensions require .*)$/.test(error.message)
       ? error.message : "SSH launch or continuation unavailable. Check grants, target, prerequisites and liveness. Do not automatically retry";
     return failure(message);

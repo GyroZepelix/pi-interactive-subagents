@@ -605,6 +605,15 @@ fallback. Never rely on the SSH or guest cwd to supply the default. Review
 the text before transferring it. Opt-out suppresses the default, not the
 role. Portable replay checks current authority even when reusing saved text.
 
+For SSH and Gondolin, a project prompt must be a regular file, not a
+symlink. The global fallback may be a single user-owned link, such as a
+GNU Stow link into your dotfiles, to a user-owned regular file also named
+`APPEND_SYSTEM.md`. Its target and parent directories must be protected
+against writes by other users. Chained, dangling and hard-linked targets
+are rejected. Keep the global link pointed only at trusted instructions
+you are willing to share with the destination. An unsafe prompt stops
+launch rather than silently selecting a different default.
+
 The active trust decision applies only when both the working directory and Pi agent directory match. Otherwise the extension checks the child's Pi trust store. Only when no decision exists can `defaultProjectTrust: always` in the child's agent-directory settings grant trust. It never prompts for trust or takes permission from project settings.
 
 Resume (including a winning Pi chain target) reuses the saved append text and body, even if the files change, disappear, or project trust is withdrawn. Snapshots with no saved default, including older ones, continue to append only the body. Spawn a new child to use current instructions and permissions.
