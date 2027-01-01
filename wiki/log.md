@@ -653,3 +653,12 @@ Use this shape for new entries:
 - Disposition: SUPERSEDE `wiki/conventions/agent-profiles.md` "Skipped names add no reference and no support tool" - distinguish local loadouts from target-pinned SSH omissions.
 - Verification: controlled SSH replay and package-loading evidence, pre-write metrics baseline, safety scan and changed-file checks.
 - Notes: glossary candidate G1 remains pending; no raw fixture output retained.
+
+## [2027-01-01] dream | Linux SSH account setup
+
+- Trigger: Dream checkpoint after the Linux bootstrapper implementation.
+- Inputs: `bootstrap/install.sh`, `package.json`, `test/integration/ssh-lifecycle.ts`, [archived verification](../spec/archive/270101-1657-add-a-reusable-linux-bootstrapper-for-pi-ssh-destinations/verification.md).
+- Wiki pages changed: `wiki/overview.md`, `wiki/conventions/development.md`. The episode is discoverable through `wiki/dreams/episodes.jsonl`.
+- Disposition: SUPERSEDE `wiki/overview.md` "Product code is under" - distinguish standalone account provisioning from the packaged runtime.
+- Verification: package inspection, isolated OpenSSH and installed delegation proof, metrics baseline and memory safety checks.
+- Notes: existing routes cover both pages. No credential material or raw logs retained.

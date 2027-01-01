@@ -312,7 +312,16 @@ const drop = () => child.kill('SIGTERM');
 if(args[0]==='-T') setInterval(() => { if(fs.existsSync(base+'blocked')) {drop(); fs.writeFileSync(base+'lost','');} }, 30);
 process.on('SIGTERM', drop); child.on('close',code => process.exit(code ?? 1));
 `);
-  if (tree) await proveTree();
+  if (process.env.APPROVED_BOOTSTRAP_TREE === "synthetic") {
+    profile("delegator", "model: fixture/synthetic\nbuiltin-tools: []\nsubagent_agents: [leaf]");
+    await start();
+    const [opened] = await tool({ agent: "delegator", host: "lab", task: "delegate-fixture" });
+    assert.equal(opened.status, "started", JSON.stringify(opened));
+    const result = await until(() => messages("result")[0]?.message, "delegated leaf");
+    assert.equal(result.details.route, "direct");
+    assert.match(result.content, /delegation-confirmed/);
+    console.log("installed spawner delegated to target leaf and returned its response");
+  } else if (tree) await proveTree();
   else if (roles) await proveRoles();
   else await provePlain(grant);
 } finally {

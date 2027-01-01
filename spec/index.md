@@ -44,6 +44,7 @@ Repository-local planning and execution artifacts.
 | [Restore default APPEND_SYSTEM.md for Pi append-mode subagents](./archive/261222-1501-restore-default-append-system-md-for-pi-append-mode-subagents/plan.md) | work-item | completed | 2026-12-22 |
 | [Observe and steer remote or sandboxed subagents](./archive/261227-1548-observe-and-steer-remote-or-sandboxed-subagents/plan.md) | work-item | completed | 2026-12-30 |
 | [Run existing Pi profiles and nested agents on trusted SSH hosts](./archive/261230-2253-run-existing-pi-profiles-and-nested-agents-on-trusted-ssh-hosts/plan.md) | work-item | completed | 2026-12-30 |
+| [Add a reusable Linux bootstrapper for Pi SSH destinations](./archive/270101-1657-add-a-reusable-linux-bootstrapper-for-pi-ssh-destinations/plan.md) | work-item | completed | 2027-01-01 |
 <!-- spec-items:archive:end -->
 
 ## Templates

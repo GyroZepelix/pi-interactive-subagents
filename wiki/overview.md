@@ -17,7 +17,7 @@ The ESM Pi package registers `pi-extension/subagents/index.ts` and ships the age
 
 ## Repository boundaries
 
-- Product code is under `pi-extension/subagents/`; user agent definitions live outside the package in global or trusted project configuration.
+- Extension runtime code lives under `pi-extension/subagents/`. The standalone Linux account installer (`bootstrap/install.sh`) is outside the npm package and separate from per-run SSH control staging. User agent definitions live outside the package in global or trusted project configuration.
 - `test/` contains local unit tests and side-effecting integration tests.
 - `spec/` is the planning protocol, while `wiki/` is durable current-state knowledge (`AGENTS.md`).
 - There is no tracked CI, deployment configuration, build pipeline, or application server.

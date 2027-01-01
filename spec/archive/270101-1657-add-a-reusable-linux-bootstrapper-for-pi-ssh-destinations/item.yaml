@@ -1,0 +1,13 @@
+schema_version: 2
+id: 270101-1657-add-a-reusable-linux-bootstrapper-for-pi-ssh-destinations
+title: Add a reusable Linux bootstrapper for Pi SSH destinations
+kind: work-item
+work_type: feature
+parent: null
+route: quick-plan
+status: completed
+superseded_by: null
+created_at: '2027-01-01T16:57:08+01:00'
+updated_at: '2027-01-01T17:24:24+01:00'
+external_refs: []
+wiki_refs: []

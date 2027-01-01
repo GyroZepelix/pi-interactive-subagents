@@ -31,6 +31,8 @@ The default is 500 milliseconds.
 
 ## Installation
 
+Preparing a Linux SSH destination? Use the separate [account bootstrapper](https://github.com/GyroZepelix/pi-interactive-subagents/blob/master/bootstrap/README.md) to install and verify the target tools and this fork.
+
 Pi packages execute code with your user permissions. Review the source, then install this fork from GitHub over SSH:
 
 ```bash
